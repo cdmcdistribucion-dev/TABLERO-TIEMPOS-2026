@@ -82,6 +82,7 @@ select,input[type=date],input[type=number],input[type=search]{font:inherit;font-
 .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:16px}
 @media (max-width:1200px){.kpis{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:640px){.kpis{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:900px){#kpisProc{grid-template-columns:repeat(2,1fr)!important}}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .kpi .l{font-size:12px;color:var(--ink-2);font-weight:500}
 .kpi .v{font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:2px;font-variant-numeric:tabular-nums}
@@ -278,6 +279,7 @@ body.locked header.top,body.locked main{visibility:hidden}
       <button class="btn sm" id="btnMetas">⚙ Metas</button>
     </div>
     <div class="kpis" id="kpis"></div>
+    <div class="kpis" id="kpisProc" style="grid-template-columns:repeat(4,1fr)"></div>
 
     <div class="card">
       <h2>Los cuatro escenarios: Team Room y encierro</h2>
@@ -1383,6 +1385,11 @@ function renderPre(){
    <div class="kpi"><div class="l">Mediana por tipo</div><div class="split"><div>${r0(mean(con.map(r=>r.total)))}′<span>con encierro</span></div><div>${r0(mean(sin.map(r=>r.total)))}′<span>sin encierro</span></div></div></div>
    <div class="kpi"><div class="l">Mediana vs meta (${METAS.tot}′)</div><div class="v">${vsMeta(mean(C.map(r=>r.total)))}</div><div class="s">${pct(cum)} de las rutas dentro de ${METAS.tot}′</div></div>
    <div class="kpi"><div class="l">Checklist de salida</div><div class="v">${r1(mean(R.map(r=>r.chkDur)))}<small>min</small></div><div class="s">duración · Team Room: ${R.filter(r=>r.tr==='SI').length} rutas</div></div>`;
+  {const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
+   const pk=(n,c,vals,meta,sub)=>{const a=vals.filter(v=>v!=null&&!isNaN(v));const v=median(a);const st=v==null||meta==null?'':v<=meta?'good':v<=meta*1.25?'warn':'crit';
+     return `<div class="kpi"><div class="l"><span class="dot" style="background:var(${c})"></span>${n}</div><div class="v">${r1(v)}<small>min</small>${meta!=null&&v!=null?` <span class="st2 ${st}" style="font-size:14px">meta ${meta}′</span>`:''}</div><div class="s">mediana · ${a.length.toLocaleString('es-AR')} registros${sub?' · '+sub:''}</div></div>`};
+   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,'registro en Forms')+
+     pk('Carga','--s2',Sx.map(r=>r.T.s6),METAS.s6,'sin encierro')+pk('Verificación (gatera)','--s3',Sx.map(r=>r.T.s8),METAS.s8,'sin encierro')}
   const ols=[...new Set(R.map(r=>r.ol))].sort();
   const mkG=(recs,segs)=>{const g=ols.map(o=>{const a=compAvg(recs.filter(r=>r.ol===o),segs);return{name:o,n:a.n,vals:a,tot:a.tot}}).filter(x=>x.n>0).sort((a,b)=>b.tot-a.tot);const a=compAvg(recs,segs);if(a.n)g.push({name:'Total CD',n:a.n,vals:a,tot:a.tot,bold:true});return g};
   {const Sg=C.filter(r=>r.segOk),Ss=Sg.filter(r=>r.enc==='NO ENCIERRO'),Se=Sg.filter(r=>r.enc==='ENCIERRO'),Str=Sg.filter(r=>r.trIn);const tk=(r,a,b)=>r.T[r.enc==='ENCIERRO'?b:a];
