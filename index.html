@@ -330,8 +330,18 @@ body.locked header.top,body.locked main{visibility:hidden}
     </div>
 
     <div class="card"><h2>¿En qué tramo demora cada chofer?</h2>
-      <p class="hint">Minutos de diferencia entre la mediana del chofer y la del CD en cada tramo. <b style="color:var(--div-pos)">Rojo</b> = más lento · <b style="color:var(--div-neg)">azul</b> = más rápido. Mismos choferes del ranking.</p>
+      <p class="hint">Minutos de diferencia entre la mediana del chofer y la del CD en cada tramo, con y sin encierro juntos (carga, gatera y sus traslados solo existen sin encierro). <b style="color:var(--div-pos)">Rojo</b> = más lento · <b style="color:var(--div-neg)">azul</b> = más rápido. Mismos choferes del ranking.</p>
       <div class="chart" id="chHeat"></div></div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><div><h2>Tiempos por proceso</h2><p class="hint" style="margin:0">Duración de checklist, verificación en gatera y Team Room por chofer y por fecha. En rojo, por encima de la meta.</p></div><button class="btn sm" data-copy="tblProc">Copiar tabla</button></div>
+      <div class="row" style="margin-top:10px"><select id="procK" aria-label="Proceso"><option value="chk">Checklist</option><option value="gat">Verificación (gatera)</option><option value="tr">Team Room</option></select>
+        <select id="procV" aria-label="Agrupar"><option value="ch">Por chofer</option><option value="f">Por fecha</option><option value="cf">Por chofer y fecha</option></select>
+        <select id="procO" aria-label="Orden"><option value="desc">Mayor a menor</option><option value="asc">Menor a mayor</option></select>
+        <input type="search" id="procQ" placeholder="Buscar chofer o DNI…"></div>
+      <div class="muted" id="procInfo" style="margin-top:8px;font-size:13px"></div>
+      <div class="tblwrap" style="margin-top:8px;max-height:560px;overflow:auto"><table class="data" id="tblProc"></table></div>
+    </div>
 
     <div class="card">
       <div class="row" style="justify-content:space-between"><div><h2>Resumen por operador logístico</h2><p class="hint" style="margin:0">Encierro, tiempos por tramo y cumplimiento.</p></div><button class="btn sm" data-copy="tblOl">Copiar tabla</button></div>
@@ -1253,18 +1263,20 @@ function chartLine(el,days,series,ref,labFn,opt={}){const LB=labFn||(d=>fmtD(d).
 function divColor(v,lim){const t=Math.max(-1,Math.min(1,v/lim));
   const mix=(a,b,k)=>{const pa=a.match(/\w\w/g).map(h=>parseInt(h,16)),pb=b.match(/\w\w/g).map(h=>parseInt(h,16));return'#'+pa.map((x,i)=>Math.round(x+(pb[i]-x)*k).toString(16).padStart(2,'0')).join('')};
   const mid=cssv('--div-mid').slice(1),neg=cssv('--div-neg').slice(1),pos=cssv('--div-pos').slice(1);return t>=0?mix(mid,pos,t):mix(mid,neg,-t)}
+const UCOL=STEPS.map(([n,a,b],i)=>({k:'u'+i,n,s:TS[i].s,a,b}));
+const uval=(r,c)=>{const k=r.enc==='ENCIERRO'?c.b:c.a;return k&&r.T?r.T[k]??null:null};
 function chartHeat(el,rows,cd){
+  const ALLT=UCOL,TS=UCOL;
   if(!rows.length){el.innerHTML='<p class="muted">Sin datos</p>';return}
-  const w=W(el),lw=Math.min(210,w*.28),t=48,ch=24,b=6;const cwid=Math.min(120,(w-lw-10)/ALLT.length);const h=t+rows.length*ch+b;
+  const w=W(el),lw=Math.min(210,w*.28),t=36,ch=24,b=6;const cwid=Math.min(120,(w-lw-10)/ALLT.length);const h=t+rows.length*ch+b;
   let lim=0;rows.forEach(r=>ALLT.forEach(sg=>{const v=r.diff[sg.k];if(v!=null)lim=Math.max(lim,Math.abs(v))}));lim=Math.max(5,Math.min(lim,30));
   let s=`<svg viewBox="0 0 ${w} ${h}" height="${h}">`;
-  s+=`<text x="${lw+cwid*TS.length/2}" y="11" text-anchor="middle" style="font-size:10.5px;fill:var(--ink-3)">— sin encierro —</text><text x="${lw+6+cwid*(TS.length+TC.length/2)}" y="11" text-anchor="middle" style="font-size:10.5px;fill:var(--ink-3)">— con encierro —</text>`;
   ALLT.forEach((sg,j)=>{const cx=lw+cwid*j+cwid/2;s+=`<text x="${cx}" y="${t-20}" text-anchor="middle" style="font-weight:600;fill:var(--ink-2);font-size:10px">${sg.s||sg.n}</text><text class="ax" x="${cx}" y="${t-7}" text-anchor="middle" style="font-size:10px">CD ${r0(cd[sg.k])}′</text>`});
   rows.forEach((r,i)=>{const y=t+i*ch;s+=`<text x="${lw-8}" y="${y+ch/2+4}" text-anchor="end">${esc(r.name.length>28?r.name.slice(0,27)+'…':r.name)}</text>`;
-    ALLT.forEach((sg,j)=>{const v=r.diff[sg.k];const x0=lw+cwid*j+(j>=TS.length?6:0);const fill=v==null?'var(--surface-2)':divColor(v,lim);
+    ALLT.forEach((sg,j)=>{const v=r.diff[sg.k];const x0=lw+cwid*j;const fill=v==null?'var(--surface-2)':divColor(v,lim);
       const tp=`<b>${esc(r.name)}</b> · ${esc(r.ol)}<br>${sg.n}<br>Chofer: <b>${r1(r.avg[sg.k])} min</b> · CD: ${r1(cd[sg.k])} min<br>Diferencia: <b>${v==null?'sin datos':(v>0?'+':'')+r1(v)+' min'}</b>`;
       s+=`<rect x="${x0+1}" y="${y+1}" width="${cwid-2}" height="${ch-2}" rx="3" fill="${fill}" data-tip="${esc(tp)}"/>`;
-      if(v!=null){const st=Math.abs(v)/lim>.55;s+=`<text x="${x0+cwid/2}" y="${y+ch/2+4}" text-anchor="middle" style="font-size:11px;pointer-events:none;${st?'fill:#fff;font-weight:600':'fill:var(--ink)'}">${(v>0?'+':'')+r1(v)}</text>`}})});
+      if(v!=null){const st=Math.abs(v)/lim>.55;s+=`<text x="${x0+cwid/2}" y="${y+ch/2+4}" text-anchor="middle" style="font-size:11px;pointer-events:none;${st?'fill:#fff;font-weight:600':'fill:var(--ink)'}">${Math.abs(v)<.05?'0':(v>0?'+':'')+r1(v)}</text>`}})});
   el.innerHTML=s+'</svg>';
 }
 
@@ -1386,13 +1398,13 @@ function renderPre(){
   chartHist($('#chHist'),con.map(r=>r.total),sin.map(r=>r.total));
   renderDays(C,ols);renderEsc();renderRadar(C,ols);
   // ranking
-  const cd={};ALLT.forEach(t=>cd[t.k]=mean(C.map(r=>r.T[t.k])));
+  const cd={};ALLT.forEach(t=>cd[t.k]=mean(C.map(r=>r.T[t.k])));const cdU={};UCOL.forEach(c=>cdU[c.k]=mean(C.filter(r=>r.segOk).map(r=>uval(r,c))));
   const byD=new Map();C.forEach(r=>{const k=r.dni||r.chofer;(byD.get(k)||byD.set(k,[]).get(k)).push(r)});
   let rank=[...byD.values()].map(rs=>{const avg={},E={};ALLT.forEach(t=>{avg[t.k]=mean(rs.map(r=>r.T[t.k]));E[t.k]=mean(rs.map(r=>r.E[t.k]))});
     const worst=ALLT.map(t=>({t,v:E[t.k]})).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v)[0];
     const sinR=rs.filter(r=>r.enc==='NO ENCIERRO'),conR=rs.filter(r=>r.enc==='ENCIERRO');
     return{name:rs[0].chofer,dni:rs[0].dni,ol:rs[0].ol,n:rs.length,enc:conR.length/rs.length,tCon:mean(conR.map(r=>r.total)),tSin:mean(sinR.map(r=>r.total)),tot:mean(rs.map(r=>r.total)),exc:mean(rs.map(r=>r.exc)),fuera:rs.filter(r=>r.fuera).length/rs.length,worst,avg,
-      diff:Object.fromEntries(ALLT.map(t=>[t.k,avg[t.k]!=null&&cd[t.k]!=null?avg[t.k]-cd[t.k]:null])),compS:compAvg(sinR,TS),compC:compAvg(conR,TC)}}).sort($('#rankBy').value==='exc'?(a,b)=>b.exc-a.exc||b.tot-a.tot:(a,b)=>b.tot-a.tot);
+      avgU:Object.fromEntries(UCOL.map(c=>[c.k,mean(rs.filter(r=>r.segOk).map(r=>uval(r,c)))])),compS:compAvg(sinR,TS),compC:compAvg(conR,TC)}}).sort($('#rankBy').value==='exc'?(a,b)=>b.exc-a.exc||b.tot-a.tot:(a,b)=>b.tot-a.tot);
   const top=rank.filter(r=>r.n>=+$('#minR').value).slice().sort((a,b)=>b.tot-a.tot).slice(0,15);
   chartHBars($('#chTopCh'),top.map(r=>({name:r.name,sub:r.ol+' · '+r.n+' rutas',v:r.tot,tip:`<b>${esc(r.name)}</b> · ${esc(r.ol)}<br>Mediana: <b>${r1(r.tot)} min</b> (${r.n} rutas)<br>Con encierro: ${r1(r.tCon)} · Sin encierro: ${r1(r.tSin)}<br>% encierro: ${pct(r.enc)}`})),METAS.tot);
   const q=norm($('#qChofer').value);const shown=rank.filter(r=>r.n>=+$('#minR').value&&(!q||norm(r.name+r.dni).includes(q))).slice(0,+$('#topN').value);
@@ -1400,7 +1412,8 @@ function renderPre(){
   $('#tblRank').innerHTML=`<thead><tr><th>#</th><th>Chofer</th><th>OL</th><th class="n">Rutas</th><th class="n">% encierro</th><th class="n">Mediana total</th><th class="n">Med. con enc.</th><th class="n">Med. sin enc.</th><th class="n">Desvío</th><th class="n">% rutas &gt; meta</th><th>Dónde pierde más</th><th>Tramos sin enc.</th><th>Tramos con enc.</th></tr></thead><tbody>`+
     shown.map((r,i)=>`<tr><td class="muted">${i+1}</td><td><b>${esc(r.name)}</b> <span class="muted">${esc(r.dni)}</span></td><td>${esc(r.ol)}</td><td class="n">${r.n}</td><td class="n">${pct(r.enc)}</td><td class="n"><b>${r1(r.tot)}</b></td><td class="n">${r1(r.tCon)}</td><td class="n">${r1(r.tSin)}</td><td class="n"><b>+${r1(r.exc)}′</b></td><td class="n">${stBadge(r.fuera,true)}</td>
       <td>${r.worst&&r.worst.v>.5?`<span class="dot" style="background:var(${r.worst.t.c})"></span>${r.worst.t.n} <span class="muted">+${r1(r.worst.v)}′</span>`:'<span class="muted">—</span>'}</td><td>${mini(r.compS,TS)}</td><td>${mini(r.compC,TC)}</td></tr>`).join('')+'</tbody>';
-  chartHeat($('#chHeat'),shown.map(r=>({name:r.name,ol:r.ol,diff:r.diff,avg:r.avg})),cd);
+  chartHeat($('#chHeat'),shown.map(r=>({name:r.name,ol:r.ol,avg:r.avgU,diff:Object.fromEntries(UCOL.map(c=>[c.k,r.avgU[c.k]!=null&&cdU[c.k]!=null?r.avgU[c.k]-cdU[c.k]:null]))})),cdU);
+  PROC_R=R;renderProc();
   // OL table
   const ot=ols.map(o=>{const rs=R.filter(r=>r.ol===o),cs=C.filter(r=>r.ol===o),d=rs.filter(r=>r.enc!=='SIN DATO');const o2={o,n:rs.length,ch:new Set(rs.map(r=>r.dni)).size,enc:d.length?d.filter(r=>r.enc==='ENCIERRO').length/d.length:null,
     con:mean(cs.filter(r=>r.enc==='ENCIERRO').map(r=>r.total)),sin:mean(cs.filter(r=>r.enc==='NO ENCIERRO').map(r=>r.total)),tot:mean(cs.map(r=>r.total)),cum:cs.length?cs.filter(r=>!r.fuera).length/cs.length:null,exc:mean(cs.map(r=>r.exc)),chk:mean(rs.map(r=>r.chkDur))};
@@ -1408,6 +1421,28 @@ function renderPre(){
   $('#tblOl').innerHTML=`<thead><tr><th>Operador</th><th class="n">Rutas</th><th class="n">Choferes</th><th class="n">% encierro</th><th class="n">Mediana total</th><th class="n">Con enc.</th><th class="n">Sin enc.</th>${ALLT.map(t=>`<th class="n" title="${esc(t.n)} · ${t.k[0]==='s'?'sin':'con'} encierro">${t.s||t.n}${t.k[0]==='s'?'':' <span class=\"muted\">(enc.)</span>'}</th>`).join('')}<th class="n">Checklist</th><th class="n">Desvío</th><th class="n">Cumplimiento</th></tr></thead><tbody>`+
     ot.map(r=>`<tr><td><b>${esc(r.o)}</b> <span class="muted">${OLN[r.o]||''}</span></td><td class="n">${r.n}</td><td class="n">${r.ch}</td><td class="n">${pct(r.enc)}</td><td class="n"><b>${r1(r.tot)}</b></td><td class="n">${r1(r.con)}</td><td class="n">${r1(r.sin)}</td>${ALLT.map(t=>`<td class="n">${r1(r[t.k])}</td>`).join('')}<td class="n">${r1(r.chk)}</td><td class="n">${r1(r.exc)}</td><td class="n">${stBadge(r.cum)}</td></tr>`).join('')+'</tbody>';
 }
+let PROC_R=[];
+function renderProc(){
+  const k=$('#procK').value,v=$('#procV').value,asc=$('#procO').value==='asc',q=norm($('#procQ').value);
+  const P={chk:{n:'Checklist',m:METAS.s4,f:r=>r.chkDur},gat:{n:'Verificación (gatera)',m:METAS.s8,f:r=>r.segOk&&r.enc==='NO ENCIERRO'?r.T.s8:null},tr:{n:'Team Room',m:METAS.s2,f:r=>r.tr==='SI'?r.trDur:null}}[k];
+  const rs=PROC_R.map(r=>({r,v:P.f(r)})).filter(x=>x.v!=null&&!isNaN(x.v)&&(!q||norm(x.r.chofer+x.r.dni).includes(q)));
+  const red=x=>x==null?'–':`<span${P.m!=null&&x>P.m?' style="color:var(--crit);font-weight:600"':''}>${r1(x)}</span>`;
+  const sgn=asc?1:-1,mx=a=>a.length?Math.max(...a):null,mn=a=>a.length?Math.min(...a):null,over=a=>a.length&&P.m!=null?a.filter(x=>x>P.m).length/a.length:null;
+  const grp=f=>{const m=new Map();rs.forEach(x=>{const g=f(x.r);(m.get(g)||m.set(g,[]).get(g)).push(x)});return[...m.values()]};
+  let head,rows,lim=1000;
+  if(v==='ch'){const G=grp(r=>r.dni||r.chofer).map(a=>{const vs=a.map(x=>x.v);return{r:a[0].r,n:a.length,d:new Set(a.map(x=>x.r.fecha)).size,med:mean(vs),min:mn(vs),max:mx(vs),o:over(vs)}}).sort((a,b)=>sgn*(a.med-b.med));
+    head=['#','Chofer','DNI','OL','Registros','Días','Mediana (min)','Mínimo','Máximo','% sobre meta'];
+    rows=G.map((g,i)=>`<tr><td class="muted">${i+1}</td><td><b>${esc(g.r.chofer)}</b></td><td>${esc(g.r.dni)}</td><td>${esc(g.r.ol)}</td><td class="n">${g.n}</td><td class="n">${g.d}</td><td class="n"><b>${red(g.med)}</b></td><td class="n">${red(g.min)}</td><td class="n">${red(g.max)}</td><td class="n">${pct(g.o)}</td></tr>`)}
+  else if(v==='f'){const G=grp(r=>r.fecha).map(a=>{const vs=a.map(x=>x.v);return{f:a[0].r.fecha,n:a.length,c:new Set(a.map(x=>x.r.dni)).size,med:mean(vs),max:mx(vs),o:over(vs)}}).sort((a,b)=>sgn*(a.med-b.med)||(a.f<b.f?-1:1));
+    head=['#','Fecha','Registros','Choferes','Mediana (min)','Máximo','% sobre meta'];
+    rows=G.map((g,i)=>`<tr><td class="muted">${i+1}</td><td>${fmtD(g.f)}</td><td class="n">${g.n}</td><td class="n">${g.c}</td><td class="n"><b>${red(g.med)}</b></td><td class="n">${red(g.max)}</td><td class="n">${pct(g.o)}</td></tr>`)}
+  else{const G=rs.slice().sort((a,b)=>sgn*(a.v-b.v)||(a.r.fecha<b.r.fecha?-1:1));
+    head=['#','Fecha','Chofer','DNI','OL','Planilla','Encierro','Minutos'];
+    rows=G.slice(0,lim).map((x,i)=>`<tr><td class="muted">${i+1}</td><td>${fmtD(x.r.fecha)}</td><td><b>${esc(x.r.chofer)}</b></td><td>${esc(x.r.dni)}</td><td>${esc(x.r.ol)}</td><td>${esc(x.r.planilla)}</td><td>${esc(x.r.enc==='ENCIERRO'?'Con':x.r.enc==='NO ENCIERRO'?'Sin':'Sin dato')}</td><td class="n"><b>${red(x.v)}</b></td></tr>`)}
+  $('#procInfo').textContent=`${P.n} · ${rs.length.toLocaleString('es-AR')} registros · mediana ${rs.length?r1(mean(rs.map(x=>x.v)))+' min':'–'}${P.m!=null?' · meta '+P.m+' min':''}${v==='cf'&&rs.length>lim?' · se muestran los primeros '+lim+' (Copiar tabla trae los mostrados)':''}`;
+  $('#tblProc').innerHTML=rows.length?`<thead><tr>${head.map((h,i)=>`<th${i>={ch:4,f:2,cf:7}[v]?' class="n"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>`:'<tbody><tr><td class="muted">Sin registros para este proceso con los filtros elegidos.</td></tr></tbody>';
+}
+['#procK','#procV','#procO'].forEach(id=>$(id).onchange=renderProc);$('#procQ').oninput=renderProc;
 $('#qChofer').oninput=()=>renderPre();$('#rankBy').onchange=()=>renderPre();$('#minR').onchange=()=>renderPre();$('#topN').onchange=()=>renderPre();
 
 /* =================================================================
