@@ -317,8 +317,9 @@ body.locked header.top,body.locked main{visibility:hidden}
     </div>
 
     <div class="card">
-      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>Desglose por día</h2><p class="hint" style="margin:0">Tiempo pre ruta por día. Línea punteada: meta.</p></div>
-      <div class="seg" id="dayMode"><button data-v="tot" class="on">Total</button><button data-v="enc">Con / sin encierro</button><button data-v="ol">Por operador</button></div></div>
+      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>Tendencia del TML pre ruta</h2><p class="hint" style="margin:0" id="dayHint">TML por período. Línea punteada: meta.</p></div>
+      <div class="row"><div class="seg" id="dayGran"><button data-v="d" class="on">Día</button><button data-v="w">Semana</button><button data-v="m">Mes</button></div>
+      <div class="seg" id="dayMode"><button data-v="tot" class="on">Total</button><button data-v="enc">Con / sin encierro</button><button data-v="ol">Por operador</button><button data-v="proc">Por proceso</button></div></div></div>
       <div class="legend" id="legDay" style="margin-top:10px"></div><div class="chart" id="chDay"></div>
       <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sm" data-copy="tblDay">Copiar tabla</button></div>
       <div class="tblwrap" style="margin-top:8px;max-height:420px"><table class="data" id="tblDay"></table></div>
@@ -1356,19 +1357,30 @@ function chartRadar(el,axes,series,labels){
 }
 let dayMode='tot';
 const DOW=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
-function renderDays(C,ols){
-  const days=[...new Set(C.map(r=>r.fecha))].sort();const by=f=>days.map(d=>C.filter(r=>r.fecha===d&&f(r)));
-  let ser;
-  if(dayMode==='enc')ser=[['Con encierro','var(--enc-con)',r=>r.enc==='ENCIERRO'],['Sin encierro','var(--enc-sin)',r=>r.enc==='NO ENCIERRO']];
-  else if(dayMode==='ol')ser=ols.map(o=>[o,olColor(o),r=>r.ol===o]);
-  else ser=[['Total CD','var(--s2)',()=>true]];
-  ser=ser.map(([n,c,f])=>{const g=by(f);return{name:n,color:c,vals:g.map(a=>mean(a.map(r=>r.total))),n:g.map(a=>a.length)}});
+let dayGran='d';
+function renderDays(C,ols,R){
+  const key=r=>dayGran==='m'?r.fecha.slice(0,7):dayGran==='w'?wkOf(r.fecha):r.fecha;
+  const lab=dayGran==='m'?mLbl:dayGran==='w'?(d=>'sem '+fmtD(d).slice(0,5)):(d=>fmtD(d).slice(0,5));
+  const labT=dayGran==='m'?mLbl:dayGran==='w'?(d=>'Semana del '+fmtD(d)):(d=>fmtD(d)+' '+DOW[new Date(d+'T12:00').getDay()]);
+  const pers=[...new Set(R.map(key))].sort();
+  const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
+  const PROC=[['Checklist','var(--s1)',R,r=>r.chkDur],['Team Room','var(--e2)',R.filter(r=>r.tr==='SI'),r=>r.trDur],['Carga','var(--s2)',Sx,r=>r.T.s6],['Verificación (gatera)','var(--s3)',Sx,r=>r.T.s8]];
+  const grpBy=(rs,f)=>{const m=new Map();rs.forEach(r=>{const k=key(r);(m.get(k)||m.set(k,[]).get(k)).push(f?f(r):r)});return m};
+  const mk=(name,color,rs,f)=>{const m=grpBy(rs,f);return{name,color,vals:pers.map(p=>mean((m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)))),n:pers.map(p=>(m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)).length)}};
+  let ser,ref=METAS.tot;
+  if(dayMode==='enc')ser=[mk('Con encierro','var(--enc-con)',C.filter(r=>r.enc==='ENCIERRO'),r=>r.total),mk('Sin encierro','var(--enc-sin)',C.filter(r=>r.enc==='NO ENCIERRO'),r=>r.total)];
+  else if(dayMode==='ol')ser=ols.map(o=>mk(o,olColor(o),C.filter(r=>r.ol===o),r=>r.total));
+  else if(dayMode==='proc'){ser=PROC.map(([n,c,rs,f])=>mk(n,c,rs,f));ref=null}
+  else ser=[mk('TML total CD','var(--s2)',C,r=>r.total)];
+  $('#dayHint').textContent=dayMode==='proc'?'Mediana de cada proceso por período (carga y verificación: rutas sin encierro).':'TML pre ruta (mediana) por período. Línea punteada: meta.';
   $('#legDay').innerHTML=ser.length>1?ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join(''):'';
-  chartLine($('#chDay'),days,ser,METAS.tot);
-  $('#tblDay').innerHTML=`<thead><tr><th>Fecha</th><th>Día</th><th class="n">Rutas</th><th class="n">Mediana total</th><th class="n">vs meta</th><th class="n">Con enc.</th><th class="n">Sin enc.</th><th class="n">% encierro</th><th class="n">Rutas con TR</th><th class="n">% en meta</th>${ols.map(o=>`<th class="n">${esc(o)}</th>`).join('')}</tr></thead><tbody>`+
-    days.slice().reverse().map(d=>{const a=C.filter(r=>r.fecha===d);const v=mean(a.map(r=>r.total));const dd=v-METAS.tot;const c=dd<=0?'good':dd<=5?'warn':'crit';
-      return `<tr><td>${fmtD(d)}</td><td>${DOW[new Date(d+'T12:00').getDay()]}</td><td class="n">${a.length}</td><td class="n"><b>${r1(v)}</b></td><td class="n"><span class="st2 ${c}">${dd>0?'+':''}${r1(dd)}</span></td><td class="n">${r1(mean(a.filter(r=>r.enc==='ENCIERRO').map(r=>r.total)))}</td><td class="n">${r1(mean(a.filter(r=>r.enc==='NO ENCIERRO').map(r=>r.total)))}</td><td class="n">${pct(a.filter(r=>r.enc==='ENCIERRO').length/a.length)}</td><td class="n">${a.filter(r=>r.tr==='SI').length}</td><td class="n">${pct(a.filter(r=>r.total<=METAS.tot).length/a.length)}</td>${ols.map(o=>`<td class="n">${r1(mean(a.filter(r=>r.ol===o).map(r=>r.total)))}</td>`).join('')}</tr>`}).join('')+'</tbody>';
+  chartLine($('#chDay'),pers,ser,ref,lab);
+  const tml=grpBy(C,r=>r);const pm=PROC.map(([n,c,rs,f])=>grpBy(rs,f));
+  $('#tblDay').innerHTML=`<thead><tr><th>${dayGran==='m'?'Mes':dayGran==='w'?'Semana':'Fecha'}</th><th class="n">Rutas</th><th class="n">TML</th><th class="n">vs meta</th><th class="n">Con enc.</th><th class="n">Sin enc.</th><th class="n">% encierro</th><th class="n">% en meta</th>${PROC.map(p=>`<th class="n">${p[0]}</th>`).join('')}${ols.map(o=>`<th class="n">${esc(o)}</th>`).join('')}</tr></thead><tbody>`+
+    pers.slice().reverse().map((p,ip)=>{const a=tml.get(p)||[];const v=mean(a.map(r=>r.total));const dd=v==null?null:v-METAS.tot;const c=dd==null?'':dd<=0?'good':dd<=5?'warn':'crit';
+      return `<tr><td>${labT(p)}</td><td class="n">${a.length}</td><td class="n"><b>${r1(v)}</b></td><td class="n">${dd==null?'–':`<span class="st2 ${c}">${dd>0?'+':''}${r1(dd)}</span>`}</td><td class="n">${r1(mean(a.filter(r=>r.enc==='ENCIERRO').map(r=>r.total)))}</td><td class="n">${r1(mean(a.filter(r=>r.enc==='NO ENCIERRO').map(r=>r.total)))}</td><td class="n">${a.length?pct(a.filter(r=>r.enc==='ENCIERRO').length/a.length):'–'}</td><td class="n">${a.length?pct(a.filter(r=>r.total<=METAS.tot).length/a.length):'–'}</td>${pm.map(m=>`<td class="n">${r1(mean((m.get(p)||[]).filter(x=>x!=null&&!isNaN(x))))}</td>`).join('')}${ols.map(o=>`<td class="n">${r1(mean(a.filter(r=>r.ol===o).map(r=>r.total)))}</td>`).join('')}</tr>`}).join('')+'</tbody>';
 }
+$('#dayGran').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#dayGran button').forEach(x=>x.classList.toggle('on',x===b));dayGran=b.dataset.v;renderPre()});
 $('#dayMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#dayMode button').forEach(x=>x.classList.toggle('on',x===b));dayMode=b.dataset.v;renderPre()});
 
 function compAvg(recs,segs){const ok=recs.filter(r=>r.segOk);const o={};segs.forEach(s=>o[s.k]=mean(ok.map(r=>r.T[s.k]))||0);o.tot=segs.reduce((a,s)=>a+o[s.k],0);o.n=ok.length;return o}
@@ -1403,7 +1415,7 @@ function renderPre(){
     {name:'Sin encierro',color:'var(--enc-sin)',vals:ord.map(o=>mean(sin.filter(r=>r.ol===o).map(r=>r.total))),n:ord.map(o=>sin.filter(r=>r.ol===o).length)}],
     [{v:METAS.tot,color:'var(--ink-2)'}]);
   chartHist($('#chHist'),con.map(r=>r.total),sin.map(r=>r.total));
-  renderDays(C,ols);renderEsc();renderRadar(C,ols);
+  renderDays(C,ols,R);renderEsc();renderRadar(C,ols);
   // ranking
   const cd={};ALLT.forEach(t=>cd[t.k]=mean(C.map(r=>r.T[t.k])));const cdU={};UCOL.forEach(c=>cdU[c.k]=mean(C.filter(r=>r.segOk).map(r=>uval(r,c))));
   const byD=new Map();C.forEach(r=>{const k=r.dni||r.chofer;(byD.get(k)||byD.set(k,[]).get(k)).push(r)});
