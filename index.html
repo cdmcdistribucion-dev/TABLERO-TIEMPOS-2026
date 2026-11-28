@@ -1064,9 +1064,9 @@ function build(){
         const tA=hasTr?nx(R.trHora):p,tB=hasTr?nx(trB0):p;
         const cA=nx(R.chkIni),cB=nx(R.chkFin??(R.chkIni+(R.chkDur||0)*MIN));
         if(R.portIn==null)R.obs.push('Sin geocerca de portería');
-        if(enc){const pI=nx(R.portIn??R.sal);R.T={e1:(tA-R.mol)/MIN,e2:(tB-tA)/MIN,e3:(cA-tB)/MIN,e4:(cB-cA)/MIN,e5:(pI-cB)/MIN,e6:(R.sal-pI)/MIN}}
+        if(enc){const pI=nx(R.portIn??R.sal);R.T={e1:hasTr?(tA-R.mol)/MIN:null,e2:hasTr?(tB-tA)/MIN:null,e3:(cA-tB)/MIN,e4:(cB-cA)/MIN,e5:(pI-cB)/MIN,e6:(R.sal-pI)/MIN}}
         else{const dA=nx(R.dockIn),dB=nx(R.dockOut??R.dockIn),gA=nx(R.gatIn??R.gatOut),gB=nx(R.gatOut),pI=nx(R.portIn??R.sal);
-          R.T={s1:(tA-R.mol)/MIN,s2:(tB-tA)/MIN,s3:(cA-tB)/MIN,s4:(cB-cA)/MIN,s5:(dA-cB)/MIN,s6:(dB-dA)/MIN,s7:(gA-dB)/MIN,s8:(gB-gA)/MIN,s9:(pI-gB)/MIN,s10:(R.sal-pI)/MIN}}
+          R.T={s1:hasTr?(tA-R.mol)/MIN:null,s2:hasTr?(tB-tA)/MIN:null,s3:(cA-tB)/MIN,s4:(cB-cA)/MIN,s5:(dA-cB)/MIN,s6:(dB-dA)/MIN,s7:(gA-dB)/MIN,s8:(gB-gA)/MIN,s9:(pI-gB)/MIN,s10:(R.sal-pI)/MIN}}
         R.segOk=true}
     }
     R.meta=METAS.tot;
