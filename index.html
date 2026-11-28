@@ -1250,12 +1250,15 @@ function chartHist(el,con,sin){
 }
 function chartLine(el,days,series,ref,labFn,opt={}){const LB=labFn||(d=>fmtD(d).slice(0,5)),LT=labFn||fmtD;const U=opt.unit||'min',FV=opt.fmt||r1;
   if(!days.length){el.innerHTML='<p class="muted">Sin datos</p>';return}
-  const w=W(el),h=230,l=40,r=14,t=14,b=28;const vals=series.flatMap(s=>s.vals).filter(v=>v!=null);const max=niceMax(Math.max(...vals,ref||1,1)*1.1);
-  const x=i=>days.length<2?l+(w-l-r)/2:l+(w-l-r)*i/(days.length-1);const y=v=>t+(h-t-b)*(1-v/max);
+  const w=W(el),h=230,l=40,r=14,t=14,b=28;const vals=series.flatMap(s=>s.vals).filter(v=>v!=null);let max=niceMax(Math.max(...vals,ref||1,1)*1.1),lo=0,TK=null;
+  if(opt.zoom&&vals.length){const a=Math.min(...vals),z=Math.max(...vals),pad=Math.max((z-a)*.15,1);const raw=(z-a+2*pad)/4,p10=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(m=>m*p10).find(m=>m>=raw)||raw;
+    lo=Math.max(0,Math.floor((a-pad)/st)*st);max=Math.ceil((z+pad)/st)*st;TK=[];for(let v=lo;v<=max+1e-9;v+=st)TK.push(Math.round(v*100)/100)}
+  const x=i=>days.length<2?l+(w-l-r)/2:l+(w-l-r)*i/(days.length-1);const y=v=>t+(h-t-b)*(1-(v-lo)/(max-lo));
   let s=`<svg viewBox="0 0 ${w} ${h}" height="${h}">`;
-  ticks(max).forEach(tk=>{s+=`<line class="gl" x1="${l}" x2="${w-r}" y1="${y(tk)}" y2="${y(tk)}"/><text class="ax" x="${l-6}" y="${y(tk)+4}" text-anchor="end">${tk}</text>`});
+  if(ref!=null&&(ref<lo||ref>max))ref=null;
+  (TK||ticks(max)).forEach(tk=>{s+=`<line class="gl" x1="${l}" x2="${w-r}" y1="${y(tk)}" y2="${y(tk)}"/><text class="ax" x="${l-6}" y="${y(tk)+4}" text-anchor="end">${tk}</text>`});
   if(ref!=null&&ref<=max)s+=`<line x1="${l}" x2="${w-r}" y1="${y(ref)}" y2="${y(ref)}" stroke="${opt.red!=null?'var(--crit)':'var(--ink-2)'}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${w-r}" y="${y(ref)-4}" text-anchor="end" style="font-size:10.5px;fill:${opt.red!=null?'var(--crit)':'var(--ink-2)'}">${opt.red!=null?'máx. '+ref+' '+U:'meta '+ref+'′'}</text>`;
-  const every=Math.ceil(days.length/14);days.forEach((d,i)=>{if(i%every===0)s+=`<text class="ax" x="${x(i)}" y="${h-8}" text-anchor="middle">${LB(d)}</text>`});
+  const every=Math.ceil(days.length/14);days.forEach((d,i)=>{if(i%every===0)s+=`<text class="ax" x="${x(i)}" y="${h-8}" text-anchor="${days.length>1&&i===days.length-1?'end':i===0&&days.length>1?'start':'middle'}">${LB(d)}</text>`});
   series.forEach(se=>{let p='',pen=false;se.vals.forEach((v,i)=>{if(v==null){pen=false;return}p+=(pen?'L':'M')+x(i)+','+y(v);pen=true});
     s+=`<path d="${p}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round"/>`;
     se.vals.forEach((v,i)=>{const rd=opt.red!=null&&v!=null&&v>opt.red;if(v!=null&&(days.length<=45||rd))s+=`<circle cx="${x(i)}" cy="${y(v)}" r="${rd?4:3}" fill="${rd?'var(--crit)':se.color}" stroke="var(--surface)" stroke-width="1.5"/>`})});
@@ -1374,7 +1377,7 @@ function renderDays(C,ols,R){
   else ser=[mk('TML total CD','var(--s2)',C,r=>r.total)];
   $('#dayHint').textContent=dayMode==='proc'?'Mediana de cada proceso por período (carga y verificación: rutas sin encierro).':'TML pre ruta (mediana) por período. Línea punteada: meta.';
   $('#legDay').innerHTML=ser.length>1?ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join(''):'';
-  chartLine($('#chDay'),pers,ser,ref,lab);
+  chartLine($('#chDay'),pers,ser,ref,lab,{zoom:true});
   const tml=grpBy(C,r=>r);const pm=PROC.map(([n,c,rs,f])=>grpBy(rs,f));
   $('#tblDay').innerHTML=`<thead><tr><th>${dayGran==='m'?'Mes':dayGran==='w'?'Semana':'Fecha'}</th><th class="n">Rutas</th><th class="n">TML</th><th class="n">vs meta</th><th class="n">Con enc.</th><th class="n">Sin enc.</th><th class="n">% encierro</th><th class="n">% en meta</th>${PROC.map(p=>`<th class="n">${p[0]}</th>`).join('')}${ols.map(o=>`<th class="n">${esc(o)}</th>`).join('')}</tr></thead><tbody>`+
     pers.slice().reverse().map((p,ip)=>{const a=tml.get(p)||[];const v=mean(a.map(r=>r.total));const dd=v==null?null:v-METAS.tot;const c=dd==null?'':dd<=0?'good':dd<=5?'warn':'crit';
