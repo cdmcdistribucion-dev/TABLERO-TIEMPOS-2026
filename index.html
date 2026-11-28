@@ -1261,7 +1261,9 @@ function chartLine(el,days,series,ref,labFn,opt={}){const LB=labFn||(d=>fmtD(d).
   const every=Math.ceil(days.length/14);days.forEach((d,i)=>{if(i%every===0)s+=`<text class="ax" x="${x(i)}" y="${h-8}" text-anchor="${days.length>1&&i===days.length-1?'end':i===0&&days.length>1?'start':'middle'}">${LB(d)}</text>`});
   series.forEach(se=>{let p='',pen=false;se.vals.forEach((v,i)=>{if(v==null){pen=false;return}p+=(pen?'L':'M')+x(i)+','+y(v);pen=true});
     s+=`<path d="${p}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round"/>`;
-    se.vals.forEach((v,i)=>{const rd=opt.red!=null&&v!=null&&v>opt.red;if(v!=null&&(days.length<=45||rd))s+=`<circle cx="${x(i)}" cy="${y(v)}" r="${rd?4:3}" fill="${rd?'var(--crit)':se.color}" stroke="var(--surface)" stroke-width="1.5"/>`})});
+    se.vals.forEach((v,i)=>{const rd=opt.red!=null&&v!=null&&v>opt.red;if(v!=null&&(days.length<=45||rd))s+=`<circle cx="${x(i)}" cy="${y(v)}" r="${rd?4:3}" fill="${rd?'var(--crit)':se.color}" stroke="var(--surface)" stroke-width="1.5"/>`})
+    if(opt.labels){const ev=Math.ceil(days.length/40);se.vals.forEach((v,i)=>{if(v==null||(i%ev&&i!==days.length-1))return;
+      s+=`<text x="${x(i)}" y="${y(v)-8}" text-anchor="${days.length>1&&i===days.length-1?'end':i===0&&days.length>1?'start':'middle'}" style="font-size:10.5px;font-weight:600;fill:${se.color};paint-order:stroke;stroke:var(--surface);stroke-width:3px;pointer-events:none">${FV(v)}</text>`})}});
   const cw=(w-l-r)/Math.max(1,days.length-1);
   days.forEach((d,i)=>{s+=`<rect class="hit" x="${x(i)-cw/2}" y="${t}" width="${cw}" height="${h-t-b}" data-tip="<b>${LT(d)}</b>${series.map(se=>`<br>${se.name}: <b ${opt.red!=null&&se.vals[i]>opt.red?'style=&quot;color:#ff8a8a&quot;':''}>${FV(se.vals[i])} ${U}</b> (${se.n[i]})`).join('')}"/>`});
   el.innerHTML=s+'</svg>';
@@ -1377,7 +1379,7 @@ function renderDays(C,ols,R){
   else ser=[mk('TML total CD','var(--s2)',C,r=>r.total)];
   $('#dayHint').textContent=dayMode==='proc'?'Mediana de cada proceso por período (carga y verificación: rutas sin encierro).':'TML pre ruta (mediana) por período. Línea punteada: meta.';
   $('#legDay').innerHTML=ser.length>1?ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join(''):'';
-  chartLine($('#chDay'),pers,ser,ref,lab,{zoom:true});
+  chartLine($('#chDay'),pers,ser,ref,lab,{zoom:true,labels:true});
   const tml=grpBy(C,r=>r);const pm=PROC.map(([n,c,rs,f])=>grpBy(rs,f));
   $('#tblDay').innerHTML=`<thead><tr><th>${dayGran==='m'?'Mes':dayGran==='w'?'Semana':'Fecha'}</th><th class="n">Rutas</th><th class="n">TML</th><th class="n">vs meta</th><th class="n">Con enc.</th><th class="n">Sin enc.</th><th class="n">% encierro</th><th class="n">% en meta</th>${PROC.map(p=>`<th class="n">${p[0]}</th>`).join('')}${ols.map(o=>`<th class="n">${esc(o)}</th>`).join('')}</tr></thead><tbody>`+
     pers.slice().reverse().map((p,ip)=>{const a=tml.get(p)||[];const v=mean(a.map(r=>r.total));const dd=v==null?null:v-METAS.tot;const c=dd==null?'':dd<=0?'good':dd<=5?'warn':'crit';
