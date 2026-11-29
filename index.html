@@ -406,7 +406,7 @@ body.locked header.top,body.locked main{visibility:hidden}
       <div class="grid2" style="gap:24px">
         <div><div class="muted" style="font-size:12px;margin-bottom:4px">Choferes con más paradas no planificadas (minutos totales en el período)</div><div class="chart" id="chPnpCh"></div></div>
         <div><div class="muted" style="font-size:12px;margin-bottom:4px">Por operador: % de planillas con paradas no planificadas</div><div class="chart" id="chPnpOl"></div>
-          <div class="muted" style="font-size:12px;margin:14px 0 4px">Por día: minutos de paradas no planificadas</div><div class="chart" id="chPnpDay"></div></div>
+          <div class="row" style="justify-content:space-between;margin:14px 0 4px"><div class="muted" style="font-size:12px" id="pnpLbl">Por día: minutos de paradas no planificadas</div><div class="seg" id="pnpGran"><button data-v="d" class="on">Día</button><button data-v="w">Semana</button><button data-v="m">Mes</button></div></div><div class="chart" id="chPnpDay"></div></div>
       </div>
     </div>
 
@@ -1248,7 +1248,7 @@ function chartHist(el,con,sin){
   [[METAS.tot,'var(--ink-2)','Meta']].forEach(([v,c,lb],i)=>{if(v<=nb*bin)s+=`<line x1="${X(v)}" x2="${X(v)}" y1="${t}" y2="${h-b}" stroke="${c}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${X(v)+4}" y="${t+10+i*13}" style="font-size:10.5px;fill:var(--ink-2)">${lb} ${v}′</text>`});
   el.innerHTML=s+'</svg>';
 }
-function chartLine(el,days,series,ref,labFn,opt={}){const LB=labFn||(d=>fmtD(d).slice(0,5)),LT=labFn||fmtD;const U=opt.unit||'min',FV=opt.fmt||r1;
+function chartLine(el,days,series,ref,labFn,opt={}){const LB=opt.lab2||labFn||(d=>fmtD(d).slice(0,5)),LT=opt.labT||labFn||fmtD;const U=opt.unit||'min',FV=opt.fmt||r1;
   if(!days.length){el.innerHTML='<p class="muted">Sin datos</p>';return}
   const w=W(el),h=230,l=40,r=14,t=14,b=28;const vals=series.flatMap(s=>s.vals).filter(v=>v!=null);let max=niceMax(Math.max(...vals,ref||1,1)*1.1),lo=0,TK=null;
   if(opt.zoom&&vals.length){const a=Math.min(...vals),z=Math.max(...vals),pad=Math.max((z-a)*.15,1);const raw=(z-a+2*pad)/4,p10=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(m=>m*p10).find(m=>m>=raw)||raw;
@@ -1362,7 +1362,8 @@ function chartRadar(el,axes,series,labels){
 }
 let dayMode='tot';
 const DOW=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
-let dayGran='d';
+let dayGran='d',pnpGran='d';
+$('#pnpGran').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#pnpGran button').forEach(x=>x.classList.toggle('on',x===b));pnpGran=b.dataset.v;renderRuta()});
 function renderDays(C,ols,R){
   const key=r=>dayGran==='m'?r.fecha.slice(0,7):dayGran==='w'?wkOf(r.fecha):r.fecha;
   const lab=dayGran==='m'?mLbl:dayGran==='w'?(d=>'sem '+fmtD(d).slice(0,5)):(d=>fmtD(d).slice(0,5));
@@ -1699,7 +1700,10 @@ function renderRuta(){
   chartHBars($('#chPnpOl'),ols.map(o=>{const rs=P.filter(r=>r.ol===o),w=rs.filter(r=>r.nnp>0);return{name:o,sub:`${w.length} de ${rs.length} planillas`,v:rs.length?100*w.length/rs.length:0,color:'var(--s3)',tip:`<b>${o}</b><br>${pct(rs.length?w.length/rs.length:null)} de planillas con paradas no planificadas<br>${r1(mean(w.map(r=>r.tnp)))} min cuando ocurren`}}).sort((a,b)=>b.v-a.v),null);
   $('#chPnpOl').querySelectorAll('.lbl').forEach(t=>t.textContent=t.textContent.replace('′','%'));
   const days=[...new Set(P.map(r=>r.fecha))].sort();
-  chartLine($('#chPnpDay'),days,[{name:'Min. paradas no planificadas',color:'var(--s3)',vals:days.map(d=>P.filter(r=>r.fecha===d).reduce((a,r)=>a+r.tnp,0)),n:days.map(d=>P.filter(r=>r.fecha===d&&r.nnp>0).length)}]);
+  {const key=r=>pnpGran==='m'?r.fecha.slice(0,7):pnpGran==='w'?wkOf(r.fecha):r.fecha;const lab=pnpGran==='m'?mLbl:pnpGran==='w'?(d=>'sem '+fmtD(d).slice(0,5)):(d=>fmtD(d).slice(0,5));
+   const labT=pnpGran==='m'?mLbl:pnpGran==='w'?(d=>'Semana del '+fmtD(d)):fmtD;const pers=[...new Set(P.map(key))].sort();const m=new Map();P.forEach(r=>{const k=key(r);(m.get(k)||m.set(k,[]).get(k)).push(r)});
+   $('#pnpLbl').textContent=(pnpGran==='m'?'Por mes':pnpGran==='w'?'Por semana':'Por día')+': minutos de paradas no planificadas';
+   chartLine($('#chPnpDay'),pers,[{name:'Min. paradas no planificadas',color:'var(--s3)',vals:pers.map(p=>(m.get(p)||[]).reduce((a,r)=>a+(r.tnp||0),0)),n:pers.map(p=>(m.get(p)||[]).filter(r=>r.nnp>0).length)}],null,null,{labT,lab2:lab,labels:pers.length<=40,fmt:r0});}
   // atención
   const atCh=[...byCh].filter(([k,rs])=>rs.length>=5).map(([k,rs])=>{const v=C.filter(c=>c.chofer===k&&c.tv>0);return{k,ol:rs[0].ol,n:rs.length,v:mean(v.map(c=>c.tv)),nv:v.length,pl:mean(rs.map(r=>r.tAt))}}).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v).slice(0,15);
   chartHBars($('#chAtCh'),atCh.map(x=>({name:x.k,sub:`${x.ol} · ${x.nv} visitas`,v:x.v,color:'var(--s2)',tip:`<b>${esc(x.k)}</b> · ${x.ol}<br><b>${r1(x.v)} min</b> por cliente (${x.nv} visitas)<br>${hm(x.pl)} h de atención por planilla`})),mean(vis.map(c=>c.tv)));
