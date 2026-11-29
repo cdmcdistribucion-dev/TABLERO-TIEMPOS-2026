@@ -478,8 +478,8 @@ body.locked header.top,body.locked main{visibility:hidden}
       <div class="legend" id="legPost"></div><div class="chart" id="chPostComp"></div>
     </div>
     <div class="card">
-      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>Evolución mensual</h2><p class="hint" style="margin:0">Minutos por chofer-día.</p></div>
-      <div class="seg" id="pMesMode"><button data-v="tr" class="on">Por tiempo</button><button data-v="ol">Tiempo interno por operador</button></div></div>
+      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>Evolución mensual</h2><p class="hint" style="margin:0" id="pMesHint">Tiempo interno post ruta por mes, en minutos por chofer-día.</p></div>
+      <div class="seg" id="pMesMode"><button data-v="tot" class="on">Total</button><button data-v="tr">Por proceso</button><button data-v="ol">Por operador</button></div></div>
       <div class="legend" id="legPMes" style="margin-top:10px"></div><div class="chart" id="chPMes"></div>
       <div class="tblwrap" style="margin-top:12px;max-height:none"><table class="data" id="tblPMes"></table></div>
     </div>
@@ -1250,20 +1250,21 @@ function chartHist(el,con,sin){
 }
 function chartLine(el,days,series,ref,labFn,opt={}){const LB=opt.lab2||labFn||(d=>fmtD(d).slice(0,5)),LT=opt.labT||labFn||fmtD;const U=opt.unit||'min',FV=opt.fmt||r1;
   if(!days.length){el.innerHTML='<p class="muted">Sin datos</p>';return}
-  const w=W(el),h=230,l=40,r=14,t=14,b=28;const vals=series.flatMap(s=>s.vals).filter(v=>v!=null);let max=niceMax(Math.max(...vals,ref||1,1)*1.1),lo=0,TK=null;
+  const w=W(el),h=opt.labels&&series.length>2?300:230,l=40,r=14,t=14,b=28;const vals=series.flatMap(s=>s.vals).filter(v=>v!=null);let max=niceMax(Math.max(...vals,ref||1,1)*1.1),lo=0,TK=null;
   if(opt.zoom&&vals.length){const a=Math.min(...vals),z=Math.max(...vals),pad=Math.max((z-a)*.15,1);const raw=(z-a+2*pad)/4,p10=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(m=>m*p10).find(m=>m>=raw)||raw;
     lo=Math.max(0,Math.floor((a-pad)/st)*st);max=Math.ceil((z+pad)/st)*st;TK=[];for(let v=lo;v<=max+1e-9;v+=st)TK.push(Math.round(v*100)/100)}
   const x=i=>days.length<2?l+(w-l-r)/2:l+(w-l-r)*i/(days.length-1);const y=v=>t+(h-t-b)*(1-(v-lo)/(max-lo));
   let s=`<svg viewBox="0 0 ${w} ${h}" height="${h}">`;
-  if(ref!=null&&(ref<lo||ref>max))ref=null;
+  if(ref!=null&&(ref<lo||ref>max))ref=null;const LBS=[];
   (TK||ticks(max)).forEach(tk=>{s+=`<line class="gl" x1="${l}" x2="${w-r}" y1="${y(tk)}" y2="${y(tk)}"/><text class="ax" x="${l-6}" y="${y(tk)+4}" text-anchor="end">${tk}</text>`});
   if(ref!=null&&ref<=max)s+=`<line x1="${l}" x2="${w-r}" y1="${y(ref)}" y2="${y(ref)}" stroke="${opt.red!=null?'var(--crit)':'var(--ink-2)'}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${w-r}" y="${y(ref)-4}" text-anchor="end" style="font-size:10.5px;fill:${opt.red!=null?'var(--crit)':'var(--ink-2)'}">${opt.red!=null?'máx. '+ref+' '+U:'meta '+ref+'′'}</text>`;
   const every=Math.ceil(days.length/14);days.forEach((d,i)=>{if(i%every===0)s+=`<text class="ax" x="${x(i)}" y="${h-8}" text-anchor="${days.length>1&&i===days.length-1?'end':i===0&&days.length>1?'start':'middle'}">${LB(d)}</text>`});
   series.forEach(se=>{let p='',pen=false;se.vals.forEach((v,i)=>{if(v==null){pen=false;return}p+=(pen?'L':'M')+x(i)+','+y(v);pen=true});
     s+=`<path d="${p}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round"/>`;
     se.vals.forEach((v,i)=>{const rd=opt.red!=null&&v!=null&&v>opt.red;if(v!=null&&(days.length<=45||rd))s+=`<circle cx="${x(i)}" cy="${y(v)}" r="${rd?4:3}" fill="${rd?'var(--crit)':se.color}" stroke="var(--surface)" stroke-width="1.5"/>`})
-    if(opt.labels){const ev=Math.ceil(days.length/40);se.vals.forEach((v,i)=>{if(v==null||(i%ev&&i!==days.length-1))return;
-      s+=`<text x="${x(i)}" y="${y(v)-8}" text-anchor="${days.length>1&&i===days.length-1?'end':i===0&&days.length>1?'start':'middle'}" style="font-size:10.5px;font-weight:600;fill:${se.color};paint-order:stroke;stroke:var(--surface);stroke-width:3px;pointer-events:none">${FV(v)}</text>`})}});
+    if(opt.labels){const ev=Math.ceil(days.length/40);se.vals.forEach((v,i)=>{if(v==null||(i%ev&&i!==days.length-1))return;(LBS[i]||(LBS[i]=[])).push({y:y(v)-8,v,c:se.color})})}});
+  if(opt.labels)LBS.forEach((L,i)=>{if(!L)return;L.sort((a,b)=>a.y-b.y);for(let k=1;k<L.length;k++)if(L[k].y-L[k-1].y<12)L[k].y=L[k-1].y+12;
+    L.forEach(o=>{s+=`<text x="${x(i)}" y="${Math.min(o.y,h-b-2)}" text-anchor="${days.length>1&&i===days.length-1?'end':i===0&&days.length>1?'start':'middle'}" style="font-size:10.5px;font-weight:600;fill:${o.c};paint-order:stroke;stroke:var(--surface);stroke-width:3px;pointer-events:none">${FV(o.v)}</text>`})});
   const cw=(w-l-r)/Math.max(1,days.length-1);
   days.forEach((d,i)=>{s+=`<rect class="hit" x="${x(i)-cw/2}" y="${t}" width="${cw}" height="${h-t-b}" data-tip="<b>${LT(d)}</b>${series.map(se=>`<br>${se.name}: <b ${opt.red!=null&&se.vals[i]>opt.red?'style=&quot;color:#ff8a8a&quot;':''}>${FV(se.vals[i])} ${U}</b> (${se.n[i]})`).join('')}"/>`});
   el.innerHTML=s+'</svg>';
@@ -1948,7 +1949,7 @@ function setupPFilters(){const ds=PREC.map(r=>r.fecha).sort();const lastM=(ds[ds
 const pOk=r=>(!PF.ol||r.ol===PF.ol);
 function pFilt(){return PREC.filter(r=>pOk(r)&&mOk(r.fecha,PF)&&(!PF.desde||r.fecha>=PF.desde)&&(!PF.hasta||r.fecha<=PF.hasta))}
 $('#pDesde').onchange=e=>{PF.desde=e.target.value;renderPost()};$('#pHasta').onchange=e=>{PF.hasta=e.target.value;renderPost()};$('#pOl').onchange=e=>{PF.ol=e.target.value;renderPost()};
-let pMesMode='tr';$('#pMesMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#pMesMode button').forEach(x=>x.classList.toggle('on',x===b));pMesMode=b.dataset.v;renderPost()});
+let pMesMode='tot';$('#pMesMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#pMesMode button').forEach(x=>x.classList.toggle('on',x===b));pMesMode=b.dataset.v;renderPost()});
 const PTT=[{k:'tot',n:'Tiempo interno',c:'--ink'},...PT];
 function renderPost(){
   if(!PREC.length){$('#postEmpty').style.display='';$('#postBody').style.display='none';return}
@@ -1967,9 +1968,11 @@ function renderPost(){
   const val=(rs,k)=>mean((k==='tot'?rs:rs.filter(r=>r.segOk)).map(r=>r[k]));
   let ser;
   if(pMesMode==='ol')ser=ols.map(o=>({name:o,color:olColor(o),vals:months.map(m=>val(A.filter(r=>r.ol===o&&r.fecha.startsWith(m)),'tot')),n:months.map(m=>A.filter(r=>r.ol===o&&r.fecha.startsWith(m)).length)}));
-  else ser=PTT.map(t=>({name:t.n,color:`var(${t.c})`,vals:months.map(m=>val(A.filter(r=>r.fecha.startsWith(m)),t.k)),n:months.map(m=>(t.k==='tot'?A:A.filter(r=>r.segOk)).filter(r=>r.fecha.startsWith(m)).length)}));
+  else if(pMesMode==='tot')ser=[{name:'Tiempo interno',color:'var(--s2)',vals:months.map(m=>val(A.filter(r=>r.fecha.startsWith(m)),'tot')),n:months.map(m=>A.filter(r=>r.fecha.startsWith(m)).length)}];
+  else ser=PT.map(t=>({name:t.n,color:`var(${t.c})`,vals:months.map(m=>val(A.filter(r=>r.fecha.startsWith(m)),t.k)),n:months.map(m=>(t.k==='tot'?A:A.filter(r=>r.segOk)).filter(r=>r.fecha.startsWith(m)).length)}));
   $('#legPMes').innerHTML=ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
-  chartLine($('#chPMes'),months,ser,null,mLbl);
+  $('#pMesHint').textContent=pMesMode==='tr'?'Cada proceso de post ruta por mes, en minutos por chofer-día.':pMesMode==='ol'?'Tiempo interno post ruta por mes y operador, en minutos por chofer-día.':'Tiempo interno post ruta por mes, en minutos por chofer-día.';
+  chartLine($('#chPMes'),months,ser,null,mLbl,{zoom:true,labels:true});
   $('#tblPMes').innerHTML=`<thead><tr><th>Mes</th><th class="n">Choferes-día</th>${PTT.map(t=>`<th class="n">${t.n}</th>`).join('')}</tr></thead><tbody>`+months.map(m=>{const a=A.filter(r=>r.fecha.startsWith(m));return`<tr><td><b>${mLbl(m)}</b></td><td class="n">${a.length}</td>${PTT.map(t=>`<td class="n">${r1(val(a,t.k))}</td>`).join('')}</tr>`}).join('')+'</tbody>';
   // diario
   const days=[...new Set(T.map(r=>r.fecha))].sort();
