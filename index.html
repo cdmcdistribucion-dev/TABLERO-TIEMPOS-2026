@@ -406,7 +406,7 @@ body.locked header.top,body.locked main{visibility:hidden}
       <div class="grid2" style="gap:24px">
         <div><div class="muted" style="font-size:12px;margin-bottom:4px">Choferes con más paradas no planificadas (minutos totales en el período)</div><div class="chart" id="chPnpCh"></div></div>
         <div><div class="muted" style="font-size:12px;margin-bottom:4px">Por operador: % de planillas con paradas no planificadas</div><div class="chart" id="chPnpOl"></div>
-          <div class="row" style="justify-content:space-between;margin:14px 0 4px"><div class="muted" style="font-size:12px" id="pnpLbl">Por día: minutos de paradas no planificadas</div><div class="seg" id="pnpGran"><button data-v="d" class="on">Día</button><button data-v="w">Semana</button><button data-v="m">Mes</button></div></div><div class="chart" id="chPnpDay"></div></div>
+          <div class="row" style="justify-content:space-between;margin:14px 0 4px"><div class="muted" style="font-size:12px" id="pnpLbl">Por día: minutos de paradas no planificadas</div><div class="row"><div class="seg" id="pnpMet"><button data-v="min" class="on">Minutos</button><button data-v="cnt">Cantidad</button></div><div class="seg" id="pnpGran"><button data-v="d" class="on">Día</button><button data-v="w">Semana</button><button data-v="m">Mes</button></div></div></div><div class="chart" id="chPnpDay"></div></div>
       </div>
     </div>
 
@@ -1362,7 +1362,8 @@ function chartRadar(el,axes,series,labels){
 }
 let dayMode='tot';
 const DOW=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
-let dayGran='d',pnpGran='d';
+let dayGran='d',pnpGran='d',pnpMet='min';
+$('#pnpMet').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#pnpMet button').forEach(x=>x.classList.toggle('on',x===b));pnpMet=b.dataset.v;renderRuta()});
 $('#pnpGran').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#pnpGran button').forEach(x=>x.classList.toggle('on',x===b));pnpGran=b.dataset.v;renderRuta()});
 function renderDays(C,ols,R){
   const key=r=>dayGran==='m'?r.fecha.slice(0,7):dayGran==='w'?wkOf(r.fecha):r.fecha;
@@ -1702,8 +1703,8 @@ function renderRuta(){
   const days=[...new Set(P.map(r=>r.fecha))].sort();
   {const key=r=>pnpGran==='m'?r.fecha.slice(0,7):pnpGran==='w'?wkOf(r.fecha):r.fecha;const lab=pnpGran==='m'?mLbl:pnpGran==='w'?(d=>'sem '+fmtD(d).slice(0,5)):(d=>fmtD(d).slice(0,5));
    const labT=pnpGran==='m'?mLbl:pnpGran==='w'?(d=>'Semana del '+fmtD(d)):fmtD;const pers=[...new Set(P.map(key))].sort();const m=new Map();P.forEach(r=>{const k=key(r);(m.get(k)||m.set(k,[]).get(k)).push(r)});
-   $('#pnpLbl').textContent=(pnpGran==='m'?'Por mes':pnpGran==='w'?'Por semana':'Por día')+': minutos de paradas no planificadas';
-   chartLine($('#chPnpDay'),pers,[{name:'Min. paradas no planificadas',color:'var(--s3)',vals:pers.map(p=>(m.get(p)||[]).reduce((a,r)=>a+(r.tnp||0),0)),n:pers.map(p=>(m.get(p)||[]).filter(r=>r.nnp>0).length)}],null,null,{labT,lab2:lab,labels:pers.length<=40,fmt:r0});}
+   const cnt=pnpMet==='cnt';$('#pnpLbl').textContent=(pnpGran==='m'?'Por mes':pnpGran==='w'?'Por semana':'Por día')+(cnt?': cantidad de paradas no planificadas':': minutos de paradas no planificadas');
+   chartLine($('#chPnpDay'),pers,[{name:cnt?'Paradas no planificadas':'Min. paradas no planificadas',color:'var(--s3)',vals:pers.map(p=>(m.get(p)||[]).reduce((a,r)=>a+((cnt?r.nnp:r.tnp)||0),0)),n:pers.map(p=>(m.get(p)||[]).filter(r=>r.nnp>0).length)}],null,null,{labT,lab2:lab,labels:pers.length<=40,fmt:r0,unit:cnt?'paradas':'min'});}
   // atención
   const atCh=[...byCh].filter(([k,rs])=>rs.length>=5).map(([k,rs])=>{const v=C.filter(c=>c.chofer===k&&c.tv>0);return{k,ol:rs[0].ol,n:rs.length,v:mean(v.map(c=>c.tv)),nv:v.length,pl:mean(rs.map(r=>r.tAt))}}).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v).slice(0,15);
   chartHBars($('#chAtCh'),atCh.map(x=>({name:x.k,sub:`${x.ol} · ${x.nv} visitas`,v:x.v,color:'var(--s2)',tip:`<b>${esc(x.k)}</b> · ${x.ol}<br><b>${r1(x.v)} min</b> por cliente (${x.nv} visitas)<br>${hm(x.pl)} h de atención por planilla`})),mean(vis.map(c=>c.tv)));
