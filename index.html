@@ -901,7 +901,7 @@ async function ingest(files,forceKey){
     const DT=sheets.find(x=>x.name==='_DATOS')||(sheets.length===1&&String(sheets[0].aoa[0]?.[0]??'').trim()==='datos'?sheets[0]:null);
     if(DT){try{log.push(`Base completa (Excel de tiempos): ${f.name}`);const lines=[];let cur='';for(let i=1;i<DT.aoa.length;i++){const r=DT.aoa[i];if(!r)continue;cur+=String(r[0]??'');if(+r[1]===1){lines.push(cur);cur=''}}if(cur)lines.push(cur);
       const nb=await importFullLines(lines,f.name,log);if(!nb)log.push(`✗ ${f.name}: no tiene bases para cargar`);
-      const tm=trmFromSheets(sheets);if(tm&&tm.length){await setTrm(tm);log.push(`✓ Team Room (min) de la hoja PRE RUTA: ${tm.length.toLocaleString('es-AR')} planillas`)}}catch(e){console.error(e);log.push(`✗ ${f.name}: ${e.message||'no se pudo leer'}`)}continue}
+      const tm=trmFromSheets(sheets);if(tm&&tm.length){await setTrm(tm);log.push(`✓ Team Room (min) de la hoja PRE RUTA: ${tm.length.toLocaleString('es-AR')} planillas con Team Room = SI · promedio ${r1(avg(tm.map(x=>x.m)))} min`)}}catch(e){console.error(e);log.push(`✗ ${f.name}: ${e.message||'no se pudo leer'}`)}continue}
     if(sheets.some(x=>x.name==='TIEMPOS_INFO')){log.push(`✗ ${f.name}: este Excel de tiempos es de una versión anterior y no trae los datos. Descargalo de nuevo desde el tablero original.`);continue}
     if(sheets.some(x=>x.name===FULL_SHEET)){log.push(`Base completa: ${f.name}`);const nb=await importFull(sheets,f.name,log);if(!nb)log.push(`✗ ${f.name}: no tiene bases para cargar`);continue}
     let used=0;
@@ -2354,10 +2354,11 @@ async function gsSync(force){
     if(!force&&have&&g.sig===sig){busy(false);gsShow('✓ La planilla no cambió: se usan los datos ya guardados.');gsBusy=false;return}
     for(const b of BASES){delete STORE[b.k];await idb.del(b.k)}delete STORE.trm;await idb.del('trm');
     const log=['Base desde Google Sheets'];const nb=await importFullLines(lines,'Google Sheets',log);
-    if(tm&&tm.length){await setTrm(tm);log.push(`✓ Team Room (min) de la hoja PRE RUTA: ${tm.length.toLocaleString('es-AR')} planillas`)}
+    if(sheets&&!tm)log.push('✗ No se encontró la hoja PRE RUTA con las columnas Planilla y Team Room (min): el Team Room no se pudo tomar de la columna AA');
+    if(tm&&tm.length){await setTrm(tm);log.push(`✓ Team Room (min) de la hoja PRE RUTA: ${tm.length.toLocaleString('es-AR')} planillas con Team Room = SI · promedio ${r1(avg(tm.map(x=>x.m)))} min`)}
     if(!nb)throw new Error('la planilla no trae bases para cargar');
     gsSet(Object.assign(gsGet(),{sig,at:Date.now()}));busy(false);renderBases();$('#procMsg').innerHTML=log.map(esc).join('<br>');LASTLOG=log;
-    gsShow('✓ Base actualizada desde Google Sheets.');buildAndShow(false);
+    gsShow('✓ Base actualizada desde Google Sheets.'+(tm&&tm.length?` Team Room (columna AA): ${tm.length.toLocaleString('es-AR')} planillas, promedio ${r1(avg(tm.map(x=>x.m)))} min.`:sheets?' No se encontró la columna Team Room (min) en la hoja PRE RUTA.':' La planilla se publicó solo como .csv: no trae la hoja PRE RUTA.'));buildAndShow(false);
   }catch(e){console.error(e);busy(false);const msg=e&&e.message||String(e);
     gsShow('✗ No se pudo leer la planilla: '+esc(/Failed to fetch|NetworkError|Load failed/i.test(msg)?'no hubo conexión con Google o la planilla no está publicada en la web':msg)+'. Se siguen usando las bases guardadas en este navegador.');toast('No se pudo leer Google Sheets')}
   gsBusy=false}
