@@ -633,6 +633,14 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const norm=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9#]/g,'');
 const normPat=s=>String(s??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const digits=s=>{const d=String(s??'').trim().replace(/[.,]0+$/,'').replace(/\D/g,'');return d?String(+d):''};
+/* Team Room en minutos (duración real de la reunión): columna "Team Room (min)" (AA) de la hoja PRE RUTA */
+function trmFromSheets(sheets){const sh=sheets.find(x=>/^pre ruta$/i.test(String(x.name).trim()));if(!sh||!sh.aoa.length)return null;
+  const h=(sh.aoa[0]||[]).map(norm);const ip=h.indexOf('planilla');let it=h.indexOf('teamroommin');if(it<0&&/teamroom/.test(h[26]||''))it=26;if(ip<0||it<0)return null;
+  const rows=[];for(let i=1;i<sh.aoa.length;i++){const r=sh.aoa[i];if(!r)continue;const pl=digits(r[ip]);let v=r[it];if(typeof v==='string')v=parseFloat(v.replace(',','.'));
+    if(pl&&typeof v==='number'&&isFinite(v)&&v>0&&v<240)rows.push({p:pl,m:Math.round(v*100)/100})}
+  return rows}
+async function setTrm(rows,replace){if(!rows)return 0;const m=new Map(replace?[]:(STORE.trm?.rows||[]).map(x=>[x.p,x.m]));rows.forEach(x=>m.set(x.p,x.m));
+  STORE.trm={rows:[...m].map(([p,v])=>({p,m:v})),n:m.size};await idb.put('trm',STORE.trm);return rows.length}
 const pad=n=>String(n).padStart(2,'0');
 const ymdOf=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const ymdT=t=>t==null?null:ymdOf(new Date(t));
@@ -848,7 +856,7 @@ function readBook(buf,name,want){
     var names=XLSX.read(buf,{type:'array',bookSheets:true}).SheetNames;var full=names.indexOf('TABLERO_INFO')>=0;if(names.indexOf('TIEMPOS_INFO')>=0){if(names.indexOf('_DATOS')<0)return[{name:'TIEMPOS_INFO',aoa:[]}];full=true;}
     var re=new RegExp(want,'i');var pick=names.filter(function(n){return re.test(n)});
     if(!pick.length)pick=names;
-    if(full)pick=names.filter(function(n){return n==='TABLERO_INFO'||n==='TIEMPOS_INFO'||n==='_DATOS'||n.indexOf('_B_')===0});
+    if(full)pick=names.filter(function(n){return n==='TABLERO_INFO'||n==='TIEMPOS_INFO'||n==='_DATOS'||n==='PRE RUTA'||n.indexOf('_B_')===0});
     wb=XLSX.read(buf,{type:'array',dense:true,cellFormula:false,cellHTML:false,cellText:false,cellStyles:false,sheetRows:full?0:150000,sheets:pick});
   }
   var out=[];wb.SheetNames.forEach(function(sn){var ws=wb.Sheets[sn];if(!ws)return;
@@ -891,7 +899,8 @@ async function ingest(files,forceKey){
     busy(true,`Procesando ${f.name}…`);await new Promise(r=>setTimeout(r,20));
     const DT=sheets.find(x=>x.name==='_DATOS')||(sheets.length===1&&String(sheets[0].aoa[0]?.[0]??'').trim()==='datos'?sheets[0]:null);
     if(DT){try{log.push(`Base completa (Excel de tiempos): ${f.name}`);const lines=[];let cur='';for(let i=1;i<DT.aoa.length;i++){const r=DT.aoa[i];if(!r)continue;cur+=String(r[0]??'');if(+r[1]===1){lines.push(cur);cur=''}}if(cur)lines.push(cur);
-      const nb=await importFullLines(lines,f.name,log);if(!nb)log.push(`✗ ${f.name}: no tiene bases para cargar`)}catch(e){console.error(e);log.push(`✗ ${f.name}: ${e.message||'no se pudo leer'}`)}continue}
+      const nb=await importFullLines(lines,f.name,log);if(!nb)log.push(`✗ ${f.name}: no tiene bases para cargar`);
+      const tm=trmFromSheets(sheets);if(tm&&tm.length){await setTrm(tm);log.push(`✓ Team Room (min) de la hoja PRE RUTA: ${tm.length.toLocaleString('es-AR')} planillas`)}}catch(e){console.error(e);log.push(`✗ ${f.name}: ${e.message||'no se pudo leer'}`)}continue}
     if(sheets.some(x=>x.name==='TIEMPOS_INFO')){log.push(`✗ ${f.name}: este Excel de tiempos es de una versión anterior y no trae los datos. Descargalo de nuevo desde el tablero original.`);continue}
     if(sheets.some(x=>x.name===FULL_SHEET)){log.push(`Base completa: ${f.name}`);const nb=await importFull(sheets,f.name,log);if(!nb)log.push(`✗ ${f.name}: no tiene bases para cargar`);continue}
     let used=0;
@@ -993,6 +1002,7 @@ function build(){
   const b450=new Map(),b450pf=new Map();(S.b450?.rows||[]).forEach(r=>{if(!b450.has(r.p))b450.set(r.p,r);if(r.pat&&r.fr)b450pf.set(r.pat+'|'+r.fr,r)});
   const molE=new Map();(S.molE?.rows||[]).forEach(r=>{const k=r.d+'|'+ymdT(r.t);const v=molE.get(k);if(v==null||r.t<v.t)molE.set(k,r)});
   const molS=new Map();(S.molS?.rows||[]).forEach(r=>{const k=r.d+'|'+ymdT(r.t);const v=molS.get(k);if(v==null||r.t>v.t)molS.set(k,r)});
+  const trm=new Map((S.trm?.rows||[]).map(x=>[x.p,x.m]));
   const tr=new Map();(S.tr?.rows||[]).forEach(r=>{const k=r.d+'|'+r.f;const v=tr.get(k);if(!v||(r.a!=null&&(v.a==null||r.a<v.a)))tr.set(k,r)});
   const chk=new Map();(S.chk?.rows||[]).forEach(r=>{if(r.s!=='S')return;(chk.get(r.pt)||chk.set(r.pt,[]).get(r.pt)).push(r)});
   const geo=new Map();(S.geo?.rows||[]).forEach(r=>{if(r.z==='O')return;(geo.get(r.pt)||geo.set(r.pt,[]).get(r.pt)).push(r)});
@@ -1010,6 +1020,7 @@ function build(){
     const b4=bb||(R.patente?b450pf.get(R.patente+'|'+s.f):null);R.c450=b4?.t??null;
     R.encSrc='';if(R.mol!=null&&R.c450!=null){R.enc=(R.mol-R.c450)>H?'ENCIERRO':'NO ENCIERRO';R.encSrc='450'}else R.enc='SIN DATO';
     const t=tr.get(s.dni+'|'+s.f);R.tr=t?'SI':'NO';if(t?.im)R.imp.push('Team Room');R.trHora=t?.a??null;R.trDur=t&&t.a!=null&&t.b!=null&&t.b>=t.a&&(t.b-t.a)<3*3600000?(t.b-t.a)/MIN:null;
+    R.trForm=R.trDur;{const tv=trm.get(s.p);if(tv!=null){R.trDur=tv;R.tr='SI';R.trMin=1}}
     // checklist de salida: el más cercano antes de la salida
     R.chkIni=R.chkFin=R.chkDur=null;R.ot='';
     const L=R.patente?chk.get(R.patente):null;
@@ -1058,7 +1069,7 @@ function build(){
       else if(!enc&&(R.dockIn==null||R.gatOut==null))R.obs.push(R.dockIn==null?'Sin geocerca de dock':'Sin geocerca de gatera');
       else{
         let p=R.mol;const nx=v=>{const x=Math.max(p,Math.min(R.sal,v??p));p=x;return x};
-        const trB0=R.trHora!=null?R.trHora+(R.trDur||0)*MIN:null;
+        const trB0=R.trHora!=null?R.trHora+(R.trForm||0)*MIN:null;
         const hasTr=R.tr==='SI'&&R.trHora!=null&&R.trHora>=R.mol&&trB0<=R.chkIni;
         R.trIn=hasTr;if(R.tr==='SI'&&!hasTr)R.obs.push('Team Room fuera del orden del proceso (no se suma al recorrido)');
         const tA=hasTr?nx(R.trHora):p,tB=hasTr?nx(trB0):p;
@@ -1067,6 +1078,7 @@ function build(){
         if(enc){const pI=nx(R.portIn??R.sal);R.T={e1:hasTr?(tA-R.mol)/MIN:null,e2:hasTr?(tB-tA)/MIN:null,e3:(cA-tB)/MIN,e4:(cB-cA)/MIN,e5:(pI-cB)/MIN,e6:(R.sal-pI)/MIN}}
         else{const dA=nx(R.dockIn),dB=nx(R.dockOut??R.dockIn),gA=nx(R.gatIn??R.gatOut),gB=nx(R.gatOut),pI=nx(R.portIn??R.sal);
           R.T={s1:hasTr?(tA-R.mol)/MIN:null,s2:hasTr?(tB-tA)/MIN:null,s3:(cA-tB)/MIN,s4:(cB-cA)/MIN,s5:(dA-cB)/MIN,s6:(dB-dA)/MIN,s7:(gA-dB)/MIN,s8:(gB-gA)/MIN,s9:(pI-gB)/MIN,s10:(R.sal-pI)/MIN}}
+        if(R.trMin)R.T[enc?'e2':'s2']=R.trDur;
         R.segOk=true}
     }
     R.meta=METAS.tot;
@@ -1123,7 +1135,7 @@ dA.onclick=()=>fA.click();fA.onchange=()=>{ingest([...fA.files]);fA.value=''};
 ['dragleave','drop'].forEach(ev=>dA.addEventListener(ev,e=>{e.preventDefault();dA.classList.remove('over')}));
 dA.addEventListener('drop',e=>ingest([...e.dataTransfer.files]));
 $('#btnProc').onclick=()=>buildAndShow(true);
-$('#btnClear').onclick=async()=>{if(!await confirmBox('¿Borrar <b>todas</b> las bases cargadas en este navegador?'))return;for(const b of BASES){delete STORE[b.k];await idb.del(b.k);PRE.deleted.add(b.k)}await saveMeta();await rebuildAll();$('#procMsg').textContent='';toast('Bases borradas')};
+$('#btnClear').onclick=async()=>{if(!await confirmBox('¿Borrar <b>todas</b> las bases cargadas en este navegador?'))return;for(const b of BASES){delete STORE[b.k];await idb.del(b.k);PRE.deleted.add(b.k)}delete STORE.trm;await idb.del('trm');await saveMeta();await rebuildAll();$('#procMsg').textContent='';toast('Bases borradas')};
 function confirmBox(html){return new Promise(res=>{const m=$('#mConf');$('#mConfTxt').innerHTML=html;m.classList.add('on');const done=v=>{m.classList.remove('on');$('#mConfOk').onclick=$('#mConfNo').onclick=null;res(v)};$('#mConfOk').onclick=()=>done(true);$('#mConfNo').onclick=()=>done(false)})}
 $('#flowSin').innerHTML='<b style="margin-left:-20px;display:block">Sin encierro</b>'+TS.map(t=>`<li><i style="background:var(${t.c})"></i><b>${t.n}</b>: ${t.d}</li>`).join('');
 $('#flowCon').innerHTML='<b style="margin-left:-20px;display:block">Con encierro</b>'+TC.map(t=>`<li><i style="background:var(${t.c})"></i><b>${t.n}</b>: ${t.d}</li>`).join('');
@@ -1136,7 +1148,7 @@ const BCOLS=[
  ['Molinete entrada',r=>fmtT(r.mol)],['Team Room',r=>r.tr],['Hora Team Room',r=>fmtT(r.trHora)],['Hora checklist',r=>fmtT(r.chkIni)],['Fin checklist',r=>fmtT(r.chkFin)],['Duración checklist',r=>r.chkDur!=null?fmtMin(r.chkDur):''],['Tuvo OT?',r=>r.ot],
  ['Carga 450',r=>fmtDT(r.c450)],['Encierro',r=>r.enc],['Fuente encierro',r=>r.encSrc],['Ingreso dock',r=>fmtT(r.dockIn)],['Salida dock',r=>fmtT(r.dockOut)],['Ingreso gatera',r=>fmtT(r.gatIn)],['Salida gatera',r=>fmtT(r.gatOut)],['Ingreso portería',r=>fmtT(r.portIn)],
  ['Hora salida (SIC)',r=>fmtT(r.sal)],['TML pre ruta',r=>r.total!=null?fmtMin(r.total):''],['TML (min)',r=>r.total!=null?Math.round(r.total):'',1],
- ...STEPS.map(([n,a,b])=>[n+' (min)',r=>{const v=r.T[r.enc==='ENCIERRO'?b:a];return v!=null?Math.round(v*10)/10:''},1]),
+ ...STEPS.map(([n,a,b])=>[n+' (min)',r=>{const v=n==='Team Room'?(r.tr==='SI'?r.trDur:null):r.T[r.enc==='ENCIERRO'?b:a];return v!=null?Math.round(v*10)/10:''},1]),
  ['Desvío vs meta (min)',r=>r.exc!=null?Math.round(r.exc):'',1],['Fin de jornada (molinete salida)',r=>fmtT(r.molSal)],['Hora regreso (SIC)',r=>fmtDT(r.regreso)],['Datos completados',r=>(r.imp||[]).join(', ')],['Observaciones',r=>r.obs.join('; ')]];
 let basePage=0;const PG=100;
 function baseRows(){const q=norm($('#qBase').value);return q?REC.filter(r=>norm(r.chofer+r.planilla+r.patente+r.dni+r.ol+r.fecha).includes(q)):REC}
@@ -1408,7 +1420,7 @@ function renderPre(){
   {const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
    const pk=(n,c,vals,meta,sub)=>{const a=vals.filter(v=>v!=null&&!isNaN(v));const v=median(a);const st=v==null||meta==null?'':v<=meta?'good':v<=meta*1.25?'warn':'crit';
      return `<div class="kpi"><div class="l"><span class="dot" style="background:var(${c})"></span>${n}</div><div class="v">${r1(v)}<small>min</small>${meta!=null&&v!=null?` <span class="st2 ${st}" style="font-size:14px">meta ${meta}′</span>`:''}</div><div class="s">mediana · ${a.length.toLocaleString('es-AR')} registros${sub?' · '+sub:''}</div></div>`};
-   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,'registro en Forms')+
+   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,R.some(r=>r.trMin)?'duración de la reunión':'registro en Forms')+
      pk('Carga','--s2',Sx.map(r=>r.T.s6),METAS.s6,'sin encierro')+pk('Verificación (gatera)','--s3',Sx.map(r=>r.T.s8),METAS.s8,'sin encierro')}
   const ols=[...new Set(R.map(r=>r.ol))].sort();
   const mkG=(recs,segs)=>{const g=ols.map(o=>{const a=compAvg(recs.filter(r=>r.ol===o),segs);return{name:o,n:a.n,vals:a,tot:a.tot}}).filter(x=>x.n>0).sort((a,b)=>b.tot-a.tot);const a=compAvg(recs,segs);if(a.n)g.push({name:'Total CD',n:a.n,vals:a,tot:a.tot,bold:true});return g};
@@ -2247,6 +2259,7 @@ async function fullParts(){
   for(const b of BASES){const S=STORE[b.k];if(!S)continue;busy(true,`Armando la base completa… ${b.n}`);await new Promise(r=>setTimeout(r,10));
     const lists=b.k==='rom'?[['routes',S.rows.routes],['stops',S.rows.stops]]:[['rows',S.rows]];
     for(const [sub,arr] of lists)for(let i=0;i<arr.length||i===0;i+=CH){parts.push(JSON.stringify({k:b.k,sub,d:colEnc(arr.slice(i,i+CH))})+'\n');if(!arr.length)break}}
+  if(STORE.trm&&STORE.trm.rows.length)parts.push(JSON.stringify({k:'trm',sub:'rows',d:colEnc(STORE.trm.rows)})+'\n');
   return parts;
 }
 async function exportFullJson(){
@@ -2290,6 +2303,7 @@ async function importFullLines(lines,fname,log){
   for(const l of lines)await (async l=>{const o=JSON.parse(l);if(o.tablero===FULL_TAG){head=o;return}const rows=fromCols(o.d);
     if(o.k==='rom'){const a=acc.rom||(acc.rom={routes:[],stops:[]});for(const r of rows)a[o.sub].push(r)}else{const a=acc[o.k]||(acc[o.k]=[]);for(const r of rows)a.push(r)}})(l);
   if(!head)throw new Error('no es una base completa del tablero');
+  if(acc.trm)await setTrm(acc.trm);
   let n=0;for(const b of BASES){const rows=acc[b.k];if(!rows)continue;busy(true,`Cargando ${b.n}…`);await new Promise(r=>setTimeout(r,10));
     const st=await saveBase(b.k,rows,fname,[]);n++;log.push(`✓ ${b.n}: ${STORE[b.k].n.toLocaleString('es-AR')} filas${st.rep.length?' · reemplazó '+st.rep.map(mLbl).join(', '):''}${st.dup?' · '+st.dup+' duplicadas descartadas':''}`)}
   return n;
@@ -2326,17 +2340,18 @@ async function gsSync(force){
   gsBusy=true;busy(true,'Leyendo la base desde Google Sheets…');
   try{
     const r=await fetch(url,{cache:'no-store',redirect:'follow'});if(!r.ok)throw new Error('Google respondió '+r.status+(r.status===404||r.status===400?' (¿la planilla está publicada?)':''));
-    const ct=r.headers.get('content-type')||'';let lines;
+    const ct=r.headers.get('content-type')||'';let lines,sheets=null;
     if(/csv|text\/plain/.test(ct)){busy(true,'Leyendo la base desde Google Sheets… (descargando)');lines=csvDatos(await r.text())}
     else if(/html/.test(ct))throw new Error('el enlace abre una página y no los datos: publicá la hoja _DATOS como .csv');
-    else{const buf=await r.arrayBuffer();busy(true,'Leyendo la base desde Google Sheets… (abriendo planilla)');const sheets=await readFile(new File([buf],'Google Sheets.xlsx'));
+    else{const buf=await r.arrayBuffer();busy(true,'Leyendo la base desde Google Sheets… (abriendo planilla)');sheets=await readFile(new File([buf],'Google Sheets.xlsx'));
       const DT=sheets.find(x=>x.name==='_DATOS');if(!DT)throw new Error('la planilla no tiene la hoja _DATOS');lines=[];let cur='';
       for(let i=1;i<DT.aoa.length;i++){const x=DT.aoa[i];if(!x)continue;cur+=String(x[0]??'');if(+x[1]===1){lines.push(cur);cur=''}}if(cur)lines.push(cur)}
     if(!lines.length||!lines[0].includes('"tablero":"'+FULL_TAG+'"'))throw new Error('la hoja publicada no es la hoja _DATOS de una base del tablero');
-    const sig=hashLines(lines);const have=BASES.some(b=>STORE[b.k]);
+    const tm=sheets?trmFromSheets(sheets):null;const sig=hashLines(lines)+(tm&&tm.length?'.'+hashLines(tm.map(x=>x.p+':'+x.m)):'');const have=BASES.some(b=>STORE[b.k]);
     if(!force&&have&&g.sig===sig){busy(false);gsShow('✓ La planilla no cambió: se usan los datos ya guardados.');gsBusy=false;return}
-    for(const b of BASES){delete STORE[b.k];await idb.del(b.k)}
+    for(const b of BASES){delete STORE[b.k];await idb.del(b.k)}delete STORE.trm;await idb.del('trm');
     const log=['Base desde Google Sheets'];const nb=await importFullLines(lines,'Google Sheets',log);
+    if(tm&&tm.length){await setTrm(tm);log.push(`✓ Team Room (min) de la hoja PRE RUTA: ${tm.length.toLocaleString('es-AR')} planillas`)}
     if(!nb)throw new Error('la planilla no trae bases para cargar');
     gsSet(Object.assign(gsGet(),{sig,at:Date.now()}));busy(false);renderBases();$('#procMsg').innerHTML=log.map(esc).join('<br>');LASTLOG=log;
     gsShow('✓ Base actualizada desde Google Sheets.');buildAndShow(false);
@@ -2414,7 +2429,7 @@ $('#btnLogout').onclick=()=>{try{sessionStorage.removeItem('tt_k'+NS)}catch(e){}
 async function startApp(){renderBases();
   if(COPIA){const WK='tt_wipe_20261127'+NS;let done=true;try{done=!!localStorage.getItem(WK)}catch(e){}
     if(!done){for(const b of BASES)await idb.del(b.k);try{const g=gsGet();delete g.sig;delete g.at;gsSet(g);localStorage.setItem(WK,'1')}catch(e){}}} // borrado único de las bases guardadas en la copia
-  const saved=await idb.all();let any=false;for(const b of BASES)if(saved[b.k]){STORE[b.k]=saved[b.k];any=true}
+  const saved=await idb.all();let any=false;for(const b of BASES)if(saved[b.k]){STORE[b.k]=saved[b.k];any=true}if(saved.trm)STORE.trm=saved.trm;
   PRE.deleted=new Set(saved.__meta?.deleted||[]);
   try{await cleanStored()}catch(e){console.error(e)}
   renderBases();try{if(STORE.salida){build();setupFilters()}buildPost();setupPFilters();buildJor();setupJFilters();if(STORE.bees71){buildRuta();setupRFilters()}setupTFilters();if(any)$('#procMsg').innerHTML=`Bases cargadas${REC.length?' · Pre ruta: <b>'+REC.length+'</b> planillas':''}${RREC.length?' · En ruta: <b>'+RREC.length+'</b> planillas':''}`}catch(e){console.error(e)}
