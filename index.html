@@ -636,7 +636,8 @@ const digits=s=>{const d=String(s??'').trim().replace(/[.,]0+$/,'').replace(/\D/
 /* Team Room en minutos (duración real de la reunión): columna "Team Room (min)" (AA) de la hoja PRE RUTA */
 function trmFromSheets(sheets){const sh=sheets.find(x=>/^pre ruta$/i.test(String(x.name).trim()));if(!sh||!sh.aoa.length)return null;
   const h=(sh.aoa[0]||[]).map(norm);const ip=h.indexOf('planilla');let it=h.indexOf('teamroommin');if(it<0&&/teamroom/.test(h[26]||''))it=26;if(ip<0||it<0)return null;
-  const rows=[];for(let i=1;i<sh.aoa.length;i++){const r=sh.aoa[i];if(!r)continue;const pl=digits(r[ip]);let v=r[it];if(typeof v==='string')v=parseFloat(v.replace(',','.'));
+  const isi=h.indexOf('teamroom'); // columna Team Room (SI / NO): solo cuentan los SI
+  const rows=[];for(let i=1;i<sh.aoa.length;i++){const r=sh.aoa[i];if(!r)continue;if(isi>=0&&norm(r[isi])!=='si')continue;const pl=digits(r[ip]);let v=r[it];if(typeof v==='string')v=parseFloat(v.replace(',','.'));
     if(pl&&typeof v==='number'&&isFinite(v)&&v>0&&v<240)rows.push({p:pl,m:Math.round(v*100)/100})}
   return rows}
 async function setTrm(rows,replace){if(!rows)return 0;const m=new Map(replace?[]:(STORE.trm?.rows||[]).map(x=>[x.p,x.m]));rows.forEach(x=>m.set(x.p,x.m));
@@ -1020,7 +1021,7 @@ function build(){
     const b4=bb||(R.patente?b450pf.get(R.patente+'|'+s.f):null);R.c450=b4?.t??null;
     R.encSrc='';if(R.mol!=null&&R.c450!=null){R.enc=(R.mol-R.c450)>H?'ENCIERRO':'NO ENCIERRO';R.encSrc='450'}else R.enc='SIN DATO';
     const t=tr.get(s.dni+'|'+s.f);R.tr=t?'SI':'NO';if(t?.im)R.imp.push('Team Room');R.trHora=t?.a??null;R.trDur=t&&t.a!=null&&t.b!=null&&t.b>=t.a&&(t.b-t.a)<3*3600000?(t.b-t.a)/MIN:null;
-    R.trForm=R.trDur;{const tv=trm.get(s.p);if(tv!=null){R.trDur=tv;R.tr='SI';R.trMin=1}}
+    R.trForm=R.trDur;{const tv=trm.get(s.p);if(tv!=null&&R.tr==='SI'){R.trDur=tv;R.trMin=1}else if(trm.size)R.trDur=null} // con columna AA cargada, el Team Room sale solo de AA y solo para Team Room = SI
     // checklist de salida: el más cercano antes de la salida
     R.chkIni=R.chkFin=R.chkDur=null;R.ot='';
     const L=R.patente?chk.get(R.patente):null;
@@ -1078,7 +1079,7 @@ function build(){
         if(enc){const pI=nx(R.portIn??R.sal);R.T={e1:hasTr?(tA-R.mol)/MIN:null,e2:hasTr?(tB-tA)/MIN:null,e3:(cA-tB)/MIN,e4:(cB-cA)/MIN,e5:(pI-cB)/MIN,e6:(R.sal-pI)/MIN}}
         else{const dA=nx(R.dockIn),dB=nx(R.dockOut??R.dockIn),gA=nx(R.gatIn??R.gatOut),gB=nx(R.gatOut),pI=nx(R.portIn??R.sal);
           R.T={s1:hasTr?(tA-R.mol)/MIN:null,s2:hasTr?(tB-tA)/MIN:null,s3:(cA-tB)/MIN,s4:(cB-cA)/MIN,s5:(dA-cB)/MIN,s6:(dB-dA)/MIN,s7:(gA-dB)/MIN,s8:(gB-gA)/MIN,s9:(pI-gB)/MIN,s10:(R.sal-pI)/MIN}}
-        if(R.trMin)R.T[enc?'e2':'s2']=R.trDur;
+        if(R.trMin)R.T[enc?'e2':'s2']=R.trDur;else if(trm.size){R.T[enc?'e2':'s2']=null;R.T[enc?'e1':'s1']=null}
         R.segOk=true}
     }
     R.meta=METAS.tot;
@@ -1384,7 +1385,7 @@ function renderDays(C,ols,R){
   const labT=dayGran==='m'?mLbl:dayGran==='w'?(d=>'Semana del '+fmtD(d)):(d=>fmtD(d)+' '+DOW[new Date(d+'T12:00').getDay()]);
   const pers=[...new Set(R.map(key))].sort();
   const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
-  const PROC=[['Checklist','var(--s1)',R,r=>r.chkDur],['Team Room','var(--e2)',R.filter(r=>r.tr==='SI'),r=>r.trDur],['Carga','var(--s2)',Sx,r=>r.T.s6],['Verificación (gatera)','var(--s3)',Sx,r=>r.T.s8,1]];
+  const PROC=[['Checklist','var(--s1)',R,r=>r.chkDur],['Team Room','var(--e2)',R.filter(r=>r.tr==='SI'),r=>r.trDur,1],['Carga','var(--s2)',Sx,r=>r.T.s6],['Verificación (gatera)','var(--s3)',Sx,r=>r.T.s8,1]];
   const grpBy=(rs,f)=>{const m=new Map();rs.forEach(r=>{const k=key(r);(m.get(k)||m.set(k,[]).get(k)).push(f?f(r):r)});return m};
   const mk=(name,color,rs,f,ua)=>{const m=grpBy(rs,f);return{name:ua?name+' (promedio)':name,color,vals:pers.map(p=>(ua?avg:mean)((m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)))),n:pers.map(p=>(m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)).length)}};
   let ser,ref=METAS.tot;
@@ -1420,7 +1421,7 @@ function renderPre(){
   {const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
    const pk=(n,c,vals,meta,sub,useAvg)=>{const a=vals.filter(v=>v!=null&&!isNaN(v));const v=useAvg?avg(a):median(a);const st=v==null||meta==null?'':v<=meta?'good':v<=meta*1.25?'warn':'crit';
      return `<div class="kpi"><div class="l"><span class="dot" style="background:var(${c})"></span>${n}</div><div class="v">${r1(v)}<small>min</small>${meta!=null&&v!=null?` <span class="st2 ${st}" style="font-size:14px">meta ${meta}′</span>`:''}</div><div class="s">${useAvg?'promedio':'mediana'} · ${a.length.toLocaleString('es-AR')} registros${sub?' · '+sub:''}</div></div>`};
-   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,(()=>{const t=R.filter(r=>r.tr==='SI'),k=t.filter(r=>r.trMin).length;return k?`${k.toLocaleString('es-AR')} con columna AA · ${(t.length-k).toLocaleString('es-AR')} con Forms`:'registro en Forms'})())+
+   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,'',true)+
      pk('Carga','--s2',Sx.map(r=>r.T.s6),METAS.s6,'sin encierro')+pk('Verificación (gatera)','--s3',Sx.map(r=>r.T.s8),METAS.s8,'sin encierro',true)}
   const ols=[...new Set(R.map(r=>r.ol))].sort();
   const mkG=(recs,segs)=>{const g=ols.map(o=>{const a=compAvg(recs.filter(r=>r.ol===o),segs);return{name:o,n:a.n,vals:a,tot:a.tot}}).filter(x=>x.n>0).sort((a,b)=>b.tot-a.tot);const a=compAvg(recs,segs);if(a.n)g.push({name:'Total CD',n:a.n,vals:a,tot:a.tot,bold:true});return g};
@@ -1463,7 +1464,7 @@ function renderPre(){
 let PROC_R=[];
 function renderProc(){
   const k=$('#procK').value,v=$('#procV').value,asc=$('#procO').value==='asc',q=norm($('#procQ').value);
-  const P={chk:{n:'Checklist',m:METAS.s4,f:r=>r.chkDur},gat:{n:'Verificación (gatera)',m:METAS.s8,ua:1,f:r=>r.segOk&&r.enc==='NO ENCIERRO'?r.T.s8:null},tr:{n:'Team Room',m:METAS.s2,f:r=>r.tr==='SI'?r.trDur:null}}[k];
+  const P={chk:{n:'Checklist',m:METAS.s4,f:r=>r.chkDur},gat:{n:'Verificación (gatera)',m:METAS.s8,ua:1,f:r=>r.segOk&&r.enc==='NO ENCIERRO'?r.T.s8:null},tr:{n:'Team Room',m:METAS.s2,ua:1,f:r=>r.tr==='SI'?r.trDur:null}}[k];
   const AG=P.ua?avg:mean,AGL=P.ua?'Promedio':'Mediana';
   const rs=PROC_R.map(r=>({r,v:P.f(r)})).filter(x=>x.v!=null&&!isNaN(x.v)&&(!q||norm(x.r.chofer+x.r.dni).includes(q)));
   const red=x=>x==null?'–':`<span${P.m!=null&&x>P.m?' style="color:var(--crit);font-weight:600"':''}>${r1(x)}</span>`;
