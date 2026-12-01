@@ -2136,12 +2136,14 @@ function mpInit(id,S,ids,on,dates){
     btn.textContent=(!m.length?((S.desde||S.hasta)?'Rango de fechas':'Todos'):m.length===1?mLbl(m[0]):(all.length&&all.filter(x=>x.startsWith(m[0].slice(0,4))).every(x=>S.months.has(x))&&m.every(x=>x.startsWith(m[0].slice(0,4))))?'Todo '+m[0].slice(0,4):m.length+' meses')+' ▾'};
   btn.onclick=e=>{e.stopPropagation();$$('.mpp.on').forEach(p=>{if(p!==pop)p.classList.remove('on')});const ms=[...new Set(dates().map(d=>d.slice(0,7)))].filter(x=>/^\d{4}-\d\d$/.test(x)).sort();const yrs=[...new Set(ms.map(m=>m.slice(0,4)))];
     pop.innerHTML=yrs.map(y=>`<div><label style="font-weight:600"><input type="checkbox" data-y="${y}" ${ms.filter(m=>m.startsWith(y)).every(m=>S.months?.has(m))?'checked':''}> Todo ${y}</label><div class="mpg">${ms.filter(m=>m.startsWith(y)).map(m=>`<label><input type="checkbox" data-m="${m}" ${S.months?.has(m)?'checked':''}> ${MESN[+m.slice(5)-1]}</label>`).join('')}</div></div>`).join('')+
-      `<div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn sm" data-a="clr">Todos</button><button class="btn sm primary" data-a="ok">Aplicar</button></div>`;
+      `<div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn sm" data-a="clr">Todos</button><button class="btn sm primary" data-a="ok">Listo</button></div>`;
     pop.classList.toggle('on')};
-  pop.onclick=e=>{e.stopPropagation();const a=e.target.dataset.a;if(!a)return;const sel=a==='clr'?[]:[...pop.querySelectorAll('[data-m]:checked')].map(c=>c.dataset.m).sort();S.months=new Set(sel);
-    const ds=dates().filter(Boolean).sort();if(sel.length){S.desde=sel[0]+'-01';S.hasta=lastDay(sel[sel.length-1])}else{S.desde=ds[0]||'';S.hasta=ds[ds.length-1]||''}
-    $('#'+ids[0]).value=S.desde;$('#'+ids[1]).value=S.hasta;pop.classList.remove('on');label();on()};
-  pop.onchange=e=>{const y=e.target.dataset.y;if(y)pop.querySelectorAll(`[data-m^="${y}"]`).forEach(c=>c.checked=e.target.checked)};
+  // se aplica apenas se tilda un mes (no hace falta tocar Aplicar)
+  const apply=(sel,close)=>{S.months=new Set(sel);const ds=dates().filter(Boolean).sort();if(sel.length){S.desde=sel[0]+'-01';S.hasta=lastDay(sel[sel.length-1])}else{S.desde=ds[0]||'';S.hasta=ds[ds.length-1]||''}
+    $('#'+ids[0]).value=S.desde;$('#'+ids[1]).value=S.hasta;if(close)pop.classList.remove('on');label();on()};
+  pop.onclick=e=>{e.stopPropagation();const a=e.target.dataset.a;if(!a)return;if(a==='clr')pop.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=false);apply(a==='clr'?[]:[...pop.querySelectorAll('[data-m]:checked')].map(c=>c.dataset.m).sort(),true)};
+  pop.onchange=e=>{const y=e.target.dataset.y;if(y)pop.querySelectorAll(`[data-m^="${y}"]`).forEach(c=>c.checked=e.target.checked);
+    const sel=[...pop.querySelectorAll('[data-m]:checked')].map(c=>c.dataset.m).sort();pop.querySelectorAll('[data-y]').forEach(c=>{const g=[...pop.querySelectorAll(`[data-m^="${c.dataset.y}"]`)];c.checked=g.length&&g.every(x=>x.checked)});apply(sel,false)};
   ids.forEach(i=>$('#'+i).addEventListener('change',()=>{S.months=new Set();label();on()}));
   MP[id]={S,label};label();
 }
