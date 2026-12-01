@@ -1384,21 +1384,21 @@ function renderDays(C,ols,R){
   const labT=dayGran==='m'?mLbl:dayGran==='w'?(d=>'Semana del '+fmtD(d)):(d=>fmtD(d)+' '+DOW[new Date(d+'T12:00').getDay()]);
   const pers=[...new Set(R.map(key))].sort();
   const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
-  const PROC=[['Checklist','var(--s1)',R,r=>r.chkDur],['Team Room','var(--e2)',R.filter(r=>r.tr==='SI'),r=>r.trDur],['Carga','var(--s2)',Sx,r=>r.T.s6],['Verificación (gatera)','var(--s3)',Sx,r=>r.T.s8]];
+  const PROC=[['Checklist','var(--s1)',R,r=>r.chkDur],['Team Room','var(--e2)',R.filter(r=>r.tr==='SI'),r=>r.trDur],['Carga','var(--s2)',Sx,r=>r.T.s6],['Verificación (gatera)','var(--s3)',Sx,r=>r.T.s8,1]];
   const grpBy=(rs,f)=>{const m=new Map();rs.forEach(r=>{const k=key(r);(m.get(k)||m.set(k,[]).get(k)).push(f?f(r):r)});return m};
-  const mk=(name,color,rs,f)=>{const m=grpBy(rs,f);return{name,color,vals:pers.map(p=>mean((m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)))),n:pers.map(p=>(m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)).length)}};
+  const mk=(name,color,rs,f,ua)=>{const m=grpBy(rs,f);return{name:ua?name+' (promedio)':name,color,vals:pers.map(p=>(ua?avg:mean)((m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)))),n:pers.map(p=>(m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)).length)}};
   let ser,ref=METAS.tot;
   if(dayMode==='enc')ser=[mk('Con encierro','var(--enc-con)',C.filter(r=>r.enc==='ENCIERRO'),r=>r.total),mk('Sin encierro','var(--enc-sin)',C.filter(r=>r.enc==='NO ENCIERRO'),r=>r.total)];
   else if(dayMode==='ol')ser=ols.map(o=>mk(o,olColor(o),C.filter(r=>r.ol===o),r=>r.total));
-  else if(dayMode==='proc'){ser=PROC.map(([n,c,rs,f])=>mk(n,c,rs,f));ref=null}
+  else if(dayMode==='proc'){ser=PROC.map(([n,c,rs,f,ua])=>mk(n,c,rs,f,ua));ref=null}
   else ser=[mk('TML total CD','var(--s2)',C,r=>r.total)];
   $('#dayHint').textContent=dayMode==='proc'?'Mediana de cada proceso por período (carga y verificación: rutas sin encierro).':'TML pre ruta (mediana) por período. Línea punteada: meta.';
   $('#legDay').innerHTML=ser.length>1?ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join(''):'';
   chartLine($('#chDay'),pers,ser,ref,lab,{zoom:true,labels:true});
-  const tml=grpBy(C,r=>r);const pm=PROC.map(([n,c,rs,f])=>grpBy(rs,f));
+  const tml=grpBy(C,r=>r);const pm=PROC.map(([n,c,rs,f,ua])=>Object.assign(grpBy(rs,f),{ua}));
   $('#tblDay').innerHTML=`<thead><tr><th>${dayGran==='m'?'Mes':dayGran==='w'?'Semana':'Fecha'}</th><th class="n">Rutas</th><th class="n">TML</th><th class="n">vs meta</th><th class="n">Con enc.</th><th class="n">Sin enc.</th><th class="n">% encierro</th><th class="n">% en meta</th>${PROC.map(p=>`<th class="n">${p[0]}</th>`).join('')}${ols.map(o=>`<th class="n">${esc(o)}</th>`).join('')}</tr></thead><tbody>`+
     pers.slice().reverse().map((p,ip)=>{const a=tml.get(p)||[];const v=mean(a.map(r=>r.total));const dd=v==null?null:v-METAS.tot;const c=dd==null?'':dd<=0?'good':dd<=5?'warn':'crit';
-      return `<tr><td>${labT(p)}</td><td class="n">${a.length}</td><td class="n"><b>${r1(v)}</b></td><td class="n">${dd==null?'–':`<span class="st2 ${c}">${dd>0?'+':''}${r1(dd)}</span>`}</td><td class="n">${r1(mean(a.filter(r=>r.enc==='ENCIERRO').map(r=>r.total)))}</td><td class="n">${r1(mean(a.filter(r=>r.enc==='NO ENCIERRO').map(r=>r.total)))}</td><td class="n">${a.length?pct(a.filter(r=>r.enc==='ENCIERRO').length/a.length):'–'}</td><td class="n">${a.length?pct(a.filter(r=>r.total<=METAS.tot).length/a.length):'–'}</td>${pm.map(m=>`<td class="n">${r1(mean((m.get(p)||[]).filter(x=>x!=null&&!isNaN(x))))}</td>`).join('')}${ols.map(o=>`<td class="n">${r1(mean(a.filter(r=>r.ol===o).map(r=>r.total)))}</td>`).join('')}</tr>`}).join('')+'</tbody>';
+      return `<tr><td>${labT(p)}</td><td class="n">${a.length}</td><td class="n"><b>${r1(v)}</b></td><td class="n">${dd==null?'–':`<span class="st2 ${c}">${dd>0?'+':''}${r1(dd)}</span>`}</td><td class="n">${r1(mean(a.filter(r=>r.enc==='ENCIERRO').map(r=>r.total)))}</td><td class="n">${r1(mean(a.filter(r=>r.enc==='NO ENCIERRO').map(r=>r.total)))}</td><td class="n">${a.length?pct(a.filter(r=>r.enc==='ENCIERRO').length/a.length):'–'}</td><td class="n">${a.length?pct(a.filter(r=>r.total<=METAS.tot).length/a.length):'–'}</td>${pm.map(m=>`<td class="n">${r1((m.ua?avg:mean)((m.get(p)||[]).filter(x=>x!=null&&!isNaN(x))))}</td>`).join('')}${ols.map(o=>`<td class="n">${r1(mean(a.filter(r=>r.ol===o).map(r=>r.total)))}</td>`).join('')}</tr>`}).join('')+'</tbody>';
 }
 $('#dayGran').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#dayGran button').forEach(x=>x.classList.toggle('on',x===b));dayGran=b.dataset.v;renderPre()});
 $('#dayMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#dayMode button').forEach(x=>x.classList.toggle('on',x===b));dayMode=b.dataset.v;renderPre()});
@@ -1418,10 +1418,10 @@ function renderPre(){
    <div class="kpi"><div class="l">Mediana vs meta (${METAS.tot}′)</div><div class="v">${vsMeta(mean(C.map(r=>r.total)))}</div><div class="s">${pct(cum)} de las rutas dentro de ${METAS.tot}′</div></div>
    <div class="kpi"><div class="l">Checklist de salida</div><div class="v">${r1(mean(R.map(r=>r.chkDur)))}<small>min</small></div><div class="s">duración · Team Room: ${R.filter(r=>r.tr==='SI').length} rutas</div></div>`;
   {const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
-   const pk=(n,c,vals,meta,sub)=>{const a=vals.filter(v=>v!=null&&!isNaN(v));const v=median(a);const st=v==null||meta==null?'':v<=meta?'good':v<=meta*1.25?'warn':'crit';
-     return `<div class="kpi"><div class="l"><span class="dot" style="background:var(${c})"></span>${n}</div><div class="v">${r1(v)}<small>min</small>${meta!=null&&v!=null?` <span class="st2 ${st}" style="font-size:14px">meta ${meta}′</span>`:''}</div><div class="s">mediana · ${a.length.toLocaleString('es-AR')} registros${sub?' · '+sub:''}</div></div>`};
+   const pk=(n,c,vals,meta,sub,useAvg)=>{const a=vals.filter(v=>v!=null&&!isNaN(v));const v=useAvg?avg(a):median(a);const st=v==null||meta==null?'':v<=meta?'good':v<=meta*1.25?'warn':'crit';
+     return `<div class="kpi"><div class="l"><span class="dot" style="background:var(${c})"></span>${n}</div><div class="v">${r1(v)}<small>min</small>${meta!=null&&v!=null?` <span class="st2 ${st}" style="font-size:14px">meta ${meta}′</span>`:''}</div><div class="s">${useAvg?'promedio':'mediana'} · ${a.length.toLocaleString('es-AR')} registros${sub?' · '+sub:''}</div></div>`};
    $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,R.some(r=>r.trMin)?'duración de la reunión':'registro en Forms')+
-     pk('Carga','--s2',Sx.map(r=>r.T.s6),METAS.s6,'sin encierro')+pk('Verificación (gatera)','--s3',Sx.map(r=>r.T.s8),METAS.s8,'sin encierro')}
+     pk('Carga','--s2',Sx.map(r=>r.T.s6),METAS.s6,'sin encierro')+pk('Verificación (gatera)','--s3',Sx.map(r=>r.T.s8),METAS.s8,'sin encierro',true)}
   const ols=[...new Set(R.map(r=>r.ol))].sort();
   const mkG=(recs,segs)=>{const g=ols.map(o=>{const a=compAvg(recs.filter(r=>r.ol===o),segs);return{name:o,n:a.n,vals:a,tot:a.tot}}).filter(x=>x.n>0).sort((a,b)=>b.tot-a.tot);const a=compAvg(recs,segs);if(a.n)g.push({name:'Total CD',n:a.n,vals:a,tot:a.tot,bold:true});return g};
   {const Sg=C.filter(r=>r.segOk),Ss=Sg.filter(r=>r.enc==='NO ENCIERRO'),Se=Sg.filter(r=>r.enc==='ENCIERRO'),Str=Sg.filter(r=>r.trIn);const tk=(r,a,b)=>r.T[r.enc==='ENCIERRO'?b:a];
@@ -1463,22 +1463,23 @@ function renderPre(){
 let PROC_R=[];
 function renderProc(){
   const k=$('#procK').value,v=$('#procV').value,asc=$('#procO').value==='asc',q=norm($('#procQ').value);
-  const P={chk:{n:'Checklist',m:METAS.s4,f:r=>r.chkDur},gat:{n:'Verificación (gatera)',m:METAS.s8,f:r=>r.segOk&&r.enc==='NO ENCIERRO'?r.T.s8:null},tr:{n:'Team Room',m:METAS.s2,f:r=>r.tr==='SI'?r.trDur:null}}[k];
+  const P={chk:{n:'Checklist',m:METAS.s4,f:r=>r.chkDur},gat:{n:'Verificación (gatera)',m:METAS.s8,ua:1,f:r=>r.segOk&&r.enc==='NO ENCIERRO'?r.T.s8:null},tr:{n:'Team Room',m:METAS.s2,f:r=>r.tr==='SI'?r.trDur:null}}[k];
+  const AG=P.ua?avg:mean,AGL=P.ua?'Promedio':'Mediana';
   const rs=PROC_R.map(r=>({r,v:P.f(r)})).filter(x=>x.v!=null&&!isNaN(x.v)&&(!q||norm(x.r.chofer+x.r.dni).includes(q)));
   const red=x=>x==null?'–':`<span${P.m!=null&&x>P.m?' style="color:var(--crit);font-weight:600"':''}>${r1(x)}</span>`;
   const sgn=asc?1:-1,mx=a=>a.length?Math.max(...a):null,mn=a=>a.length?Math.min(...a):null,over=a=>a.length&&P.m!=null?a.filter(x=>x>P.m).length/a.length:null;
   const grp=f=>{const m=new Map();rs.forEach(x=>{const g=f(x.r);(m.get(g)||m.set(g,[]).get(g)).push(x)});return[...m.values()]};
   let head,rows,lim=1000;
-  if(v==='ch'){const G=grp(r=>r.dni||r.chofer).map(a=>{const vs=a.map(x=>x.v);return{r:a[0].r,n:a.length,d:new Set(a.map(x=>x.r.fecha)).size,med:mean(vs),min:mn(vs),max:mx(vs),o:over(vs)}}).sort((a,b)=>sgn*(a.med-b.med));
-    head=['#','Chofer','DNI','OL','Registros','Días','Mediana (min)','Mínimo','Máximo','% sobre meta'];
+  if(v==='ch'){const G=grp(r=>r.dni||r.chofer).map(a=>{const vs=a.map(x=>x.v);return{r:a[0].r,n:a.length,d:new Set(a.map(x=>x.r.fecha)).size,med:AG(vs),min:mn(vs),max:mx(vs),o:over(vs)}}).sort((a,b)=>sgn*(a.med-b.med));
+    head=['#','Chofer','DNI','OL','Registros','Días',AGL+' (min)','Mínimo','Máximo','% sobre meta'];
     rows=G.map((g,i)=>`<tr><td class="muted">${i+1}</td><td><b>${esc(g.r.chofer)}</b></td><td>${esc(g.r.dni)}</td><td>${esc(g.r.ol)}</td><td class="n">${g.n}</td><td class="n">${g.d}</td><td class="n"><b>${red(g.med)}</b></td><td class="n">${red(g.min)}</td><td class="n">${red(g.max)}</td><td class="n">${pct(g.o)}</td></tr>`)}
-  else if(v==='f'){const G=grp(r=>r.fecha).map(a=>{const vs=a.map(x=>x.v);return{f:a[0].r.fecha,n:a.length,c:new Set(a.map(x=>x.r.dni)).size,med:mean(vs),max:mx(vs),o:over(vs)}}).sort((a,b)=>sgn*(a.med-b.med)||(a.f<b.f?-1:1));
-    head=['#','Fecha','Registros','Choferes','Mediana (min)','Máximo','% sobre meta'];
+  else if(v==='f'){const G=grp(r=>r.fecha).map(a=>{const vs=a.map(x=>x.v);return{f:a[0].r.fecha,n:a.length,c:new Set(a.map(x=>x.r.dni)).size,med:AG(vs),max:mx(vs),o:over(vs)}}).sort((a,b)=>sgn*(a.med-b.med)||(a.f<b.f?-1:1));
+    head=['#','Fecha','Registros','Choferes',AGL+' (min)','Máximo','% sobre meta'];
     rows=G.map((g,i)=>`<tr><td class="muted">${i+1}</td><td>${fmtD(g.f)}</td><td class="n">${g.n}</td><td class="n">${g.c}</td><td class="n"><b>${red(g.med)}</b></td><td class="n">${red(g.max)}</td><td class="n">${pct(g.o)}</td></tr>`)}
   else{const G=rs.slice().sort((a,b)=>sgn*(a.v-b.v)||(a.r.fecha<b.r.fecha?-1:1));
     head=['#','Fecha','Chofer','DNI','OL','Planilla','Encierro','Minutos'];
     rows=G.slice(0,lim).map((x,i)=>`<tr><td class="muted">${i+1}</td><td>${fmtD(x.r.fecha)}</td><td><b>${esc(x.r.chofer)}</b></td><td>${esc(x.r.dni)}</td><td>${esc(x.r.ol)}</td><td>${esc(x.r.planilla)}</td><td>${esc(x.r.enc==='ENCIERRO'?'Con':x.r.enc==='NO ENCIERRO'?'Sin':'Sin dato')}</td><td class="n"><b>${red(x.v)}</b></td></tr>`)}
-  $('#procInfo').textContent=`${P.n} · ${rs.length.toLocaleString('es-AR')} registros · mediana ${rs.length?r1(mean(rs.map(x=>x.v)))+' min':'–'}${P.m!=null?' · meta '+P.m+' min':''}${v==='cf'&&rs.length>lim?' · se muestran los primeros '+lim+' (Copiar tabla trae los mostrados)':''}`;
+  $('#procInfo').textContent=`${P.n} · ${rs.length.toLocaleString('es-AR')} registros · ${AGL.toLowerCase()} ${rs.length?r1(AG(rs.map(x=>x.v)))+' min':'–'}${P.m!=null?' · meta '+P.m+' min':''}${v==='cf'&&rs.length>lim?' · se muestran los primeros '+lim+' (Copiar tabla trae los mostrados)':''}`;
   $('#tblProc').innerHTML=rows.length?`<thead><tr>${head.map((h,i)=>`<th${i>={ch:4,f:2,cf:7}[v]?' class="n"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>`:'<tbody><tr><td class="muted">Sin registros para este proceso con los filtros elegidos.</td></tr></tbody>';
 }
 ['#procK','#procV','#procO'].forEach(id=>$(id).onchange=renderProc);$('#procQ').oninput=renderProc;
