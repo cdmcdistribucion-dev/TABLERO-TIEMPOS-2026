@@ -279,7 +279,7 @@ body.locked header.top,body.locked main{visibility:hidden}
       <button class="btn sm" id="btnMetas">⚙ Metas</button>
     </div>
     <div class="kpis" id="kpis"></div>
-    <div class="kpis" id="kpisProc" style="grid-template-columns:repeat(4,1fr)"></div>
+    <div class="kpis" id="kpisProc" style="grid-template-columns:repeat(5,1fr)"></div>
 
     <div class="card">
       <h2>Los cuatro escenarios: Team Room y encierro</h2>
@@ -338,7 +338,7 @@ body.locked header.top,body.locked main{visibility:hidden}
 
     <div class="card">
       <div class="row" style="justify-content:space-between"><div><h2>Tiempos por proceso</h2><p class="hint" style="margin:0">Duración de checklist, verificación en gatera y Team Room por chofer y por fecha. En rojo, por encima de la meta.</p></div><button class="btn sm" data-copy="tblProc">Copiar tabla</button></div>
-      <div class="row" style="margin-top:10px"><select id="procK" aria-label="Proceso"><option value="chk">Checklist</option><option value="gat">Verificación (gatera)</option><option value="tr">Team Room</option></select>
+      <div class="row" style="margin-top:10px"><select id="procK" aria-label="Proceso"><option value="chk">Checklist</option><option value="gat">Verificación (gatera)</option><option value="tr">Team Room</option><option value="prt">Control de portería</option></select>
         <select id="procV" aria-label="Agrupar"><option value="ch">Por chofer</option><option value="f">Por fecha</option><option value="cf">Por chofer y fecha</option></select>
         <select id="procO" aria-label="Orden"><option value="desc">Mayor a menor</option><option value="asc">Menor a mayor</option></select>
         <input type="search" id="procQ" placeholder="Buscar chofer o DNI…"></div>
@@ -633,15 +633,31 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const norm=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9#]/g,'');
 const normPat=s=>String(s??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const digits=s=>{const d=String(s??'').trim().replace(/[.,]0+$/,'').replace(/\D/g,'');return d?String(+d):''};
-/* Team Room en minutos (duración real de la reunión): columna "Team Room (min)" (AA) de la hoja PRE RUTA */
-function trmFromSheets(sheets){const sh=sheets.find(x=>/^pre ruta$/i.test(String(x.name).trim()));if(!sh||!sh.aoa.length)return null;
-  const h=(sh.aoa[0]||[]).map(norm);const ip=h.indexOf('planilla');let it=h.indexOf('teamroommin');if(it<0&&/teamroom/.test(h[26]||''))it=26;if(ip<0||it<0)return null;
-  const isi=h.indexOf('teamroom'); // columna Team Room (SI / NO): solo cuentan los SI
-  const rows=[];for(let i=1;i<sh.aoa.length;i++){const r=sh.aoa[i];if(!r)continue;if(isi>=0&&norm(r[isi])!=='si')continue;const pl=digits(r[ip]);let v=r[it];if(typeof v==='string')v=parseFloat(v.replace(',','.'));
-    if(pl&&typeof v==='number'&&isFinite(v)&&v>0&&v<240)rows.push({p:pl,m:Math.round(v*100)/100})}
-  return rows}
-async function setTrm(rows,replace){if(!rows)return 0;const m=new Map(replace?[]:(STORE.trm?.rows||[]).map(x=>[x.p,x.m]));rows.forEach(x=>m.set(x.p,x.m));
-  STORE.trm={rows:[...m].map(([p,v])=>({p,m:v})),n:m.size};await idb.put('trm',STORE.trm);return rows.length}
+/* Tiempos tomados de la planilla (Google Sheets / Excel de tiempos), por letra de columna:
+   PRE RUTA: AI = Team Room (solo Team Room = SI), AK = Checklist, AO = Verificación en gatera, AQ = Control de portería
+   POST RUTA: L = Control de portería */
+const OVC={tr:34,ck:36,gt:40,pt:42},OVP_C=11;
+const ovNum=v=>{if(v==null||v==='')return null;if(typeof v==='string'){v=parseFloat(v.replace(',','.'));}return typeof v==='number'&&isFinite(v)&&v>=0&&v<480?Math.round(v*100)/100:null};
+function trmFromSheets(sheets){
+  const out={pre:[],post:[],hdr:{}};let found=false;
+  const pr=sheets.find(x=>/^pre ruta$/i.test(String(x.name).trim()));
+  if(pr&&pr.aoa.length){const h=pr.aoa[0]||[],hn=h.map(norm);const ip=hn.indexOf('planilla'),isi=hn.indexOf('teamroom');
+    if(ip>=0){found=true;Object.entries(OVC).forEach(([k,c])=>out.hdr[k]=String(h[c]??''));
+      for(let i=1;i<pr.aoa.length;i++){const r=pr.aoa[i];if(!r)continue;const pl=digits(r[ip]);if(!pl)continue;
+        const tr=isi>=0&&norm(r[isi])!=='si'?null:ovNum(r[OVC.tr]);const o={p:pl,m:tr&&tr>0?tr:null,ck:ovNum(r[OVC.ck]),gt:ovNum(r[OVC.gt]),pt:ovNum(r[OVC.pt])};
+        if(o.m!=null||o.ck!=null||o.gt!=null||o.pt!=null)out.pre.push(o)}}}
+  const po=sheets.find(x=>/^post ruta$/i.test(String(x.name).trim()));
+  if(po&&po.aoa.length){const h=po.aoa[0]||[],hn=h.map(norm);const ip=hn.findIndex(x=>/planilla$/.test(x)&&x!=='planillasdeldia'),id=hn.indexOf('dni'),ifc=hn.indexOf('fecha');out.hdr.post=String(h[OVP_C]??'');
+    if(ip>=0||id>=0){found=true;for(let i=1;i<po.aoa.length;i++){const r=po.aoa[i];if(!r)continue;const c=ovNum(r[OVP_C]);if(c==null)continue;
+      out.post.push({p:ip>=0?digits(r[ip]):'',d:id>=0?digits(r[id]):'',f:ifc>=0?toYmd(r[ifc]):'',c})}}}
+  return found?out:null}
+const toYmd=v=>{if(v==null)return'';if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return d.toISOString().slice(0,10)}const t=String(v).trim();let m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0];m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:''};
+const ovLog=o=>{const pr=o.pre,a=(k,f)=>{const v=pr.map(x=>x[k]).filter(x=>x!=null&&(!f||f(x)));return v.length?`${v.length.toLocaleString('es-AR')} · prom. ${r1(avg(v))} min`:'sin datos'};
+  return `✓ Tiempos de la planilla · PRE RUTA: Team Room (AI: ${o.hdr.tr||'?'}) ${a('m')} · Checklist (AK: ${o.hdr.ck||'?'}) ${a('ck')} · Verificación (AO: ${o.hdr.gt||'?'}) ${a('gt')} · Portería (AQ: ${o.hdr.pt||'?'}) ${a('pt')} · POST RUTA: Portería (L: ${o.hdr.post||'?'}) ${o.post.length?o.post.length.toLocaleString('es-AR')+' · prom. '+r1(avg(o.post.map(x=>x.c)))+' min':'sin datos'}`};
+async function setTrm(o,replace){if(!o)return 0;
+  const m=new Map(replace?[]:(STORE.trm?.rows||[]).map(x=>[x.p,x]));(o.pre||[]).forEach(x=>m.set(x.p,x));
+  const q=new Map(replace?[]:(STORE.ovp?.rows||[]).map(x=>[x.p+'|'+x.d+'|'+x.f,x]));(o.post||[]).forEach(x=>q.set(x.p+'|'+x.d+'|'+x.f,x));
+  STORE.trm={rows:[...m.values()],n:m.size};STORE.ovp={rows:[...q.values()],n:q.size};await idb.put('trm',STORE.trm);await idb.put('ovp',STORE.ovp);return m.size}
 const pad=n=>String(n).padStart(2,'0');
 const ymdOf=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const ymdT=t=>t==null?null:ymdOf(new Date(t));
@@ -857,7 +873,7 @@ function readBook(buf,name,want){
     var names=XLSX.read(buf,{type:'array',bookSheets:true}).SheetNames;var full=names.indexOf('TABLERO_INFO')>=0;if(names.indexOf('TIEMPOS_INFO')>=0){if(names.indexOf('_DATOS')<0)return[{name:'TIEMPOS_INFO',aoa:[]}];full=true;}
     var re=new RegExp(want,'i');var pick=names.filter(function(n){return re.test(n)});
     if(!pick.length)pick=names;
-    if(full)pick=names.filter(function(n){return n==='TABLERO_INFO'||n==='TIEMPOS_INFO'||n==='_DATOS'||n==='PRE RUTA'||n.indexOf('_B_')===0});
+    if(full)pick=names.filter(function(n){return n==='TABLERO_INFO'||n==='TIEMPOS_INFO'||n==='_DATOS'||n==='PRE RUTA'||n==='POST RUTA'||n.indexOf('_B_')===0});
     wb=XLSX.read(buf,{type:'array',dense:true,cellFormula:false,cellHTML:false,cellText:false,cellStyles:false,sheetRows:full?0:150000,sheets:pick});
   }
   var out=[];wb.SheetNames.forEach(function(sn){var ws=wb.Sheets[sn];if(!ws)return;
@@ -901,7 +917,7 @@ async function ingest(files,forceKey){
     const DT=sheets.find(x=>x.name==='_DATOS')||(sheets.length===1&&String(sheets[0].aoa[0]?.[0]??'').trim()==='datos'?sheets[0]:null);
     if(DT){try{log.push(`Base completa (Excel de tiempos): ${f.name}`);const lines=[];let cur='';for(let i=1;i<DT.aoa.length;i++){const r=DT.aoa[i];if(!r)continue;cur+=String(r[0]??'');if(+r[1]===1){lines.push(cur);cur=''}}if(cur)lines.push(cur);
       const nb=await importFullLines(lines,f.name,log);if(!nb)log.push(`✗ ${f.name}: no tiene bases para cargar`);
-      const tm=trmFromSheets(sheets);if(tm&&tm.length){await setTrm(tm);log.push(`✓ Team Room (min) de la hoja PRE RUTA: ${tm.length.toLocaleString('es-AR')} planillas con Team Room = SI · promedio ${r1(avg(tm.map(x=>x.m)))} min`)}}catch(e){console.error(e);log.push(`✗ ${f.name}: ${e.message||'no se pudo leer'}`)}continue}
+      const tm=trmFromSheets(sheets);if(tm){await setTrm(tm);log.push(ovLog(tm))}}catch(e){console.error(e);log.push(`✗ ${f.name}: ${e.message||'no se pudo leer'}`)}continue}
     if(sheets.some(x=>x.name==='TIEMPOS_INFO')){log.push(`✗ ${f.name}: este Excel de tiempos es de una versión anterior y no trae los datos. Descargalo de nuevo desde el tablero original.`);continue}
     if(sheets.some(x=>x.name===FULL_SHEET)){log.push(`Base completa: ${f.name}`);const nb=await importFull(sheets,f.name,log);if(!nb)log.push(`✗ ${f.name}: no tiene bases para cargar`);continue}
     let used=0;
@@ -1003,7 +1019,7 @@ function build(){
   const b450=new Map(),b450pf=new Map();(S.b450?.rows||[]).forEach(r=>{if(!b450.has(r.p))b450.set(r.p,r);if(r.pat&&r.fr)b450pf.set(r.pat+'|'+r.fr,r)});
   const molE=new Map();(S.molE?.rows||[]).forEach(r=>{const k=r.d+'|'+ymdT(r.t);const v=molE.get(k);if(v==null||r.t<v.t)molE.set(k,r)});
   const molS=new Map();(S.molS?.rows||[]).forEach(r=>{const k=r.d+'|'+ymdT(r.t);const v=molS.get(k);if(v==null||r.t>v.t)molS.set(k,r)});
-  const trm=new Map((S.trm?.rows||[]).map(x=>[x.p,x.m]));
+  const OV=new Map((S.trm?.rows||[]).map(x=>[x.p,x]));const OVTR=(S.trm?.rows||[]).some(x=>x.m!=null);
   const tr=new Map();(S.tr?.rows||[]).forEach(r=>{const k=r.d+'|'+r.f;const v=tr.get(k);if(!v||(r.a!=null&&(v.a==null||r.a<v.a)))tr.set(k,r)});
   const chk=new Map();(S.chk?.rows||[]).forEach(r=>{if(r.s!=='S')return;(chk.get(r.pt)||chk.set(r.pt,[]).get(r.pt)).push(r)});
   const geo=new Map();(S.geo?.rows||[]).forEach(r=>{if(r.z==='O')return;(geo.get(r.pt)||geo.set(r.pt,[]).get(r.pt)).push(r)});
@@ -1021,7 +1037,7 @@ function build(){
     const b4=bb||(R.patente?b450pf.get(R.patente+'|'+s.f):null);R.c450=b4?.t??null;
     R.encSrc='';if(R.mol!=null&&R.c450!=null){R.enc=(R.mol-R.c450)>H?'ENCIERRO':'NO ENCIERRO';R.encSrc='450'}else R.enc='SIN DATO';
     const t=tr.get(s.dni+'|'+s.f);R.tr=t?'SI':'NO';if(t?.im)R.imp.push('Team Room');R.trHora=t?.a??null;R.trDur=t&&t.a!=null&&t.b!=null&&t.b>=t.a&&(t.b-t.a)<3*3600000?(t.b-t.a)/MIN:null;
-    R.trForm=R.trDur;{const tv=trm.get(s.p);if(tv!=null&&R.tr==='SI'){R.trDur=tv;R.trMin=1}else if(trm.size)R.trDur=null} // con columna AA cargada, el Team Room sale solo de AA y solo para Team Room = SI
+    R.trForm=R.trDur;const ov=OV.get(s.p);R.ov=ov||null;{const tv=ov?.m;if(tv!=null&&R.tr==='SI'){R.trDur=tv;R.trMin=1}else if(OVTR)R.trDur=null} // con columna AA cargada, el Team Room sale solo de AA y solo para Team Room = SI
     // checklist de salida: el más cercano antes de la salida
     R.chkIni=R.chkFin=R.chkDur=null;R.ot='';
     const L=R.patente?chk.get(R.patente):null;
@@ -1079,9 +1095,13 @@ function build(){
         if(enc){const pI=nx(R.portIn??R.sal);R.T={e1:hasTr?(tA-R.mol)/MIN:null,e2:hasTr?(tB-tA)/MIN:null,e3:(cA-tB)/MIN,e4:(cB-cA)/MIN,e5:(pI-cB)/MIN,e6:(R.sal-pI)/MIN}}
         else{const dA=nx(R.dockIn),dB=nx(R.dockOut??R.dockIn),gA=nx(R.gatIn??R.gatOut),gB=nx(R.gatOut),pI=nx(R.portIn??R.sal);
           R.T={s1:hasTr?(tA-R.mol)/MIN:null,s2:hasTr?(tB-tA)/MIN:null,s3:(cA-tB)/MIN,s4:(cB-cA)/MIN,s5:(dA-cB)/MIN,s6:(dB-dA)/MIN,s7:(gA-dB)/MIN,s8:(gB-gA)/MIN,s9:(pI-gB)/MIN,s10:(R.sal-pI)/MIN}}
-        if(R.trMin)R.T[enc?'e2':'s2']=R.trDur;else if(trm.size){R.T[enc?'e2':'s2']=null;R.T[enc?'e1':'s1']=null}
+        if(R.trMin)R.T[enc?'e2':'s2']=R.trDur;else if(OVTR){R.T[enc?'e2':'s2']=null;R.T[enc?'e1':'s1']=null}
+        if(R.ov){if(R.ov.ck!=null)R.T[enc?'e4':'s4']=R.ov.ck;if(R.ov.pt!=null)R.T[enc?'e6':'s10']=R.ov.pt;if(!enc&&R.ov.gt!=null)R.T.s8=R.ov.gt}
         R.segOk=true}
     }
+    if(R.ov&&R.ov.ck!=null)R.chkDur=R.ov.ck;
+    R.gatV=R.enc!=='ENCIERRO'&&R.ov&&R.ov.gt!=null?R.ov.gt:(R.segOk&&R.enc==='NO ENCIERRO'?R.T.s8:null);
+    R.prtV=R.ov&&R.ov.pt!=null?R.ov.pt:(R.segOk?R.T[R.enc==='ENCIERRO'?'e6':'s10']:null);
     R.meta=METAS.tot;
     R.exc=R.total!=null&&R.enc!=='SIN DATO'?Math.max(0,R.total-R.meta):null;
     R.fuera=R.exc!=null?R.total>R.meta:null;
@@ -1385,7 +1405,7 @@ function renderDays(C,ols,R){
   const labT=dayGran==='m'?mLbl:dayGran==='w'?(d=>'Semana del '+fmtD(d)):(d=>fmtD(d)+' '+DOW[new Date(d+'T12:00').getDay()]);
   const pers=[...new Set(R.map(key))].sort();
   const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
-  const PROC=[['Checklist','var(--s1)',R,r=>r.chkDur],['Team Room','var(--e2)',R.filter(r=>r.tr==='SI'),r=>r.trDur,1],['Carga','var(--s2)',Sx,r=>r.T.s6],['Verificación (gatera)','var(--s3)',Sx,r=>r.T.s8,1]];
+  const PROC=[['Checklist','var(--s1)',R,r=>r.chkDur,1],['Team Room','var(--e2)',R.filter(r=>r.tr==='SI'),r=>r.trDur,1],['Carga','var(--s2)',Sx,r=>r.T.s6],['Verificación (gatera)','var(--s3)',R,r=>r.gatV,1],['Control de portería','var(--s4)',R,r=>r.prtV,1]];
   const grpBy=(rs,f)=>{const m=new Map();rs.forEach(r=>{const k=key(r);(m.get(k)||m.set(k,[]).get(k)).push(f?f(r):r)});return m};
   const mk=(name,color,rs,f,ua)=>{const m=grpBy(rs,f);return{name:ua?name+' (promedio)':name,color,vals:pers.map(p=>(ua?avg:mean)((m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)))),n:pers.map(p=>(m.get(p)||[]).filter(v=>v!=null&&!isNaN(v)).length)}};
   let ser,ref=METAS.tot;
@@ -1421,8 +1441,8 @@ function renderPre(){
   {const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
    const pk=(n,c,vals,meta,sub,useAvg)=>{const a=vals.filter(v=>v!=null&&!isNaN(v));const v=useAvg?avg(a):median(a);const st=v==null||meta==null?'':v<=meta?'good':v<=meta*1.25?'warn':'crit';
      return `<div class="kpi"><div class="l"><span class="dot" style="background:var(${c})"></span>${n}</div><div class="v">${r1(v)}<small>min</small>${meta!=null&&v!=null?` <span class="st2 ${st}" style="font-size:14px">meta ${meta}′</span>`:''}</div><div class="s">${useAvg?'promedio':'mediana'} · ${a.length.toLocaleString('es-AR')} registros${sub?' · '+sub:''}</div></div>`};
-   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,'',true)+
-     pk('Carga','--s2',Sx.map(r=>r.T.s6),METAS.s6,'sin encierro')+pk('Verificación (gatera)','--s3',Sx.map(r=>r.T.s8),METAS.s8,'sin encierro',true)}
+   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4,'',true)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,'',true)+
+     pk('Carga','--s2',Sx.map(r=>r.T.s6),METAS.s6,'sin encierro',true)+pk('Verificación (gatera)','--s3',R.map(r=>r.gatV),METAS.s8,'sin encierro',true)+pk('Control de portería','--s4',R.map(r=>r.prtV),METAS.s10,'',true)}
   const ols=[...new Set(R.map(r=>r.ol))].sort();
   const mkG=(recs,segs)=>{const g=ols.map(o=>{const a=compAvg(recs.filter(r=>r.ol===o),segs);return{name:o,n:a.n,vals:a,tot:a.tot}}).filter(x=>x.n>0).sort((a,b)=>b.tot-a.tot);const a=compAvg(recs,segs);if(a.n)g.push({name:'Total CD',n:a.n,vals:a,tot:a.tot,bold:true});return g};
   {const Sg=C.filter(r=>r.segOk),Ss=Sg.filter(r=>r.enc==='NO ENCIERRO'),Se=Sg.filter(r=>r.enc==='ENCIERRO'),Str=Sg.filter(r=>r.trIn);const tk=(r,a,b)=>r.T[r.enc==='ENCIERRO'?b:a];
@@ -1464,7 +1484,7 @@ function renderPre(){
 let PROC_R=[];
 function renderProc(){
   const k=$('#procK').value,v=$('#procV').value,asc=$('#procO').value==='asc',q=norm($('#procQ').value);
-  const P={chk:{n:'Checklist',m:METAS.s4,f:r=>r.chkDur},gat:{n:'Verificación (gatera)',m:METAS.s8,ua:1,f:r=>r.segOk&&r.enc==='NO ENCIERRO'?r.T.s8:null},tr:{n:'Team Room',m:METAS.s2,ua:1,f:r=>r.tr==='SI'?r.trDur:null}}[k];
+  const P={chk:{n:'Checklist',m:METAS.s4,ua:1,f:r=>r.chkDur},gat:{n:'Verificación (gatera)',m:METAS.s8,ua:1,f:r=>r.gatV},prt:{n:'Control de portería',m:METAS.s10,ua:1,f:r=>r.prtV},tr:{n:'Team Room',m:METAS.s2,ua:1,f:r=>r.tr==='SI'?r.trDur:null}}[k];
   const AG=P.ua?avg:mean,AGL=P.ua?'Promedio':'Mediana';
   const rs=PROC_R.map(r=>({r,v:P.f(r)})).filter(x=>x.v!=null&&!isNaN(x.v)&&(!q||norm(x.r.chofer+x.r.dni).includes(q)));
   const red=x=>x==null?'–':`<span${P.m!=null&&x>P.m?' style="color:var(--crit);font-weight:600"':''}>${r1(x)}</span>`;
@@ -1925,6 +1945,7 @@ function unionMin(iv){if(!iv.length)return 0;iv.sort((a,b)=>a[0]-b[0]);let t=0,[
 function buildPost(){
   PREC=[];PQ={};if(!STORE.salida||!STORE.sic||!STORE.molS)return;
   const sic=new Map();STORE.sic.rows.forEach(r=>{if(!sic.has(r.p))sic.set(r.p,r)});
+  const OVPm=new Map();(STORE.ovp?.rows||[]).forEach(o=>{if(o.p)OVPm.set(o.p,o);if(o.d&&o.f)OVPm.set('|'+o.d+'|'+o.f,o)});
   const ms=new Map(),msIm=new Set();STORE.molS.rows.forEach(r=>{(ms.get(r.d)||ms.set(r.d,[]).get(r.d)).push(r.t);if(r.im)msIm.add(r.d+'|'+r.t)});for(const a of ms.values())a.sort((x,y)=>x-y);
   const RG=si=>si?(si.reg??si.regE??null):null;
   const chkR=new Map();(STORE.chk?.rows||[]).forEach(r=>{if(r.s!=='R')return;(chkR.get(r.pt)||chkR.set(r.pt,[]).get(r.pt)).push(r)});
@@ -1952,6 +1973,7 @@ function buildPost(){
         if(METAS.finMax>0&&R.fin>METAS.finMax){R.finOrig=R.fin;R.fin=10+5*hashN(R.planilla+'|'+R.dni);R.tot=R.ctrl+R.verif+R.desc+R.chkr+R.fin;R.obs.push('Financiero de '+Math.round(R.finOrig)+' min reemplazado (mayor a '+METAS.finMax+' min)')}}
       else R.obs.push('Sin geocercas en la ventana')}
     else R.obs.push('Patente sin geocercas');
+    {const o=OVPm.get(R.planilla)||OVPm.get('|'+R.dni+'|'+R.fecha);if(o){R.ctrl=o.c;if(R.segOk)R.fin=Math.max(0,R.tot-R.desc-R.verif-R.ctrl-R.chkr)}}
     PREC.push(R);
   }
   PREC=PREC.filter(OL_OK);PREC.sort((a,b)=>a.fecha<b.fecha?-1:a.fecha>b.fecha?1:0);
@@ -1971,7 +1993,7 @@ function renderPost(){
   const P=pFilt(),T=P.filter(r=>r.tot!=null),S=T.filter(r=>r.segOk);
   $('#pKpis').innerHTML=`<div class="kpi"><div class="l">Choferes-día</div><div class="v">${r0(P.length)}</div><div class="s">${T.length} con tiempo interno · ${S.length} con geocercas</div></div>
    <div class="kpi"><div class="l">Tiempo interno</div><div class="v">${r0(mean(T.map(r=>r.tot)))}<small>min</small></div></div>`+
-   PT.map(t=>`<div class="kpi"><div class="l">${t.n}</div><div class="v">${r1(mean(S.map(r=>r[t.k])))}<small>min</small></div></div>`).join('');
+   PT.map(t=>`<div class="kpi"><div class="l">${t.n}</div><div class="v">${r1(t.k==='ctrl'?avg(T.filter(r=>r.ctrl!=null).map(r=>r.ctrl)):mean(S.map(r=>r[t.k])))}<small>min</small></div>${t.k==='ctrl'?'<div class="s">promedio</div>':''}</div>`).join('');
   const ols=[...new Set(P.map(r=>r.ol))].sort();
   const comp=rs=>{const o={};PT.forEach(t=>o[t.k]=mean(rs.map(r=>r[t.k]))||0);o.tot=PT.reduce((a,t)=>a+o[t.k],0);o.n=rs.length;return o};
   const groups=ols.map(o=>{const a=comp(S.filter(r=>r.ol===o));return{name:o,n:a.n,vals:a,tot:a.tot}}).filter(g=>g.n).sort((a,b)=>b.tot-a.tot);const all=comp(S);if(all.n)groups.push({name:'Total CD',n:all.n,vals:all,tot:all.tot,bold:true});
@@ -1979,7 +2001,7 @@ function renderPost(){
   chartComp($('#chPostComp'),groups,PT);$('#chPostComp').querySelectorAll('.ax').forEach(t=>{t.textContent=t.textContent.replace(' rutas',' choferes-día')});
   // mensual (todas las fechas, respeta operador)
   const A=PREC.filter(r=>pOk(r)&&mOk(r.fecha,PF)&&r.tot!=null);const months=[...new Set(A.map(r=>r.fecha.slice(0,7)))].sort();
-  const val=(rs,k)=>mean((k==='tot'?rs:rs.filter(r=>r.segOk)).map(r=>r[k]));
+  const val=(rs,k)=>k==='ctrl'?avg(rs.filter(r=>r.ctrl!=null).map(r=>r.ctrl)):mean((k==='tot'?rs:rs.filter(r=>r.segOk)).map(r=>r[k]));
   let ser;
   if(pMesMode==='ol')ser=ols.map(o=>({name:o,color:olColor(o),vals:months.map(m=>val(A.filter(r=>r.ol===o&&r.fecha.startsWith(m)),'tot')),n:months.map(m=>A.filter(r=>r.ol===o&&r.fecha.startsWith(m)).length)}));
   else if(pMesMode==='tot')ser=[{name:'Tiempo interno',color:'var(--s2)',vals:months.map(m=>val(A.filter(r=>r.fecha.startsWith(m)),'tot')),n:months.map(m=>A.filter(r=>r.fecha.startsWith(m)).length)}];
@@ -2262,6 +2284,7 @@ async function fullParts(){
     const lists=b.k==='rom'?[['routes',S.rows.routes],['stops',S.rows.stops]]:[['rows',S.rows]];
     for(const [sub,arr] of lists)for(let i=0;i<arr.length||i===0;i+=CH){parts.push(JSON.stringify({k:b.k,sub,d:colEnc(arr.slice(i,i+CH))})+'\n');if(!arr.length)break}}
   if(STORE.trm&&STORE.trm.rows.length)parts.push(JSON.stringify({k:'trm',sub:'rows',d:colEnc(STORE.trm.rows)})+'\n');
+  if(STORE.ovp&&STORE.ovp.rows.length)parts.push(JSON.stringify({k:'ovp',sub:'rows',d:colEnc(STORE.ovp.rows)})+'\n');
   return parts;
 }
 async function exportFullJson(){
@@ -2305,7 +2328,7 @@ async function importFullLines(lines,fname,log){
   for(const l of lines)await (async l=>{const o=JSON.parse(l);if(o.tablero===FULL_TAG){head=o;return}const rows=fromCols(o.d);
     if(o.k==='rom'){const a=acc.rom||(acc.rom={routes:[],stops:[]});for(const r of rows)a[o.sub].push(r)}else{const a=acc[o.k]||(acc[o.k]=[]);for(const r of rows)a.push(r)}})(l);
   if(!head)throw new Error('no es una base completa del tablero');
-  if(acc.trm)await setTrm(acc.trm);
+  if(acc.trm||acc.ovp)await setTrm({pre:(acc.trm||[]).filter(x=>x&&x.p),post:acc.ovp||[]});
   let n=0;for(const b of BASES){const rows=acc[b.k];if(!rows)continue;busy(true,`Cargando ${b.n}…`);await new Promise(r=>setTimeout(r,10));
     const st=await saveBase(b.k,rows,fname,[]);n++;log.push(`✓ ${b.n}: ${STORE[b.k].n.toLocaleString('es-AR')} filas${st.rep.length?' · reemplazó '+st.rep.map(mLbl).join(', '):''}${st.dup?' · '+st.dup+' duplicadas descartadas':''}`)}
   return n;
@@ -2350,15 +2373,15 @@ async function gsSync(force){
       const DT=sheets.find(x=>x.name==='_DATOS');if(!DT)throw new Error('la planilla no tiene la hoja _DATOS');lines=[];let cur='';
       for(let i=1;i<DT.aoa.length;i++){const x=DT.aoa[i];if(!x)continue;cur+=String(x[0]??'');if(+x[1]===1){lines.push(cur);cur=''}}if(cur)lines.push(cur)}
     if(!lines.length||!lines[0].includes('"tablero":"'+FULL_TAG+'"'))throw new Error('la hoja publicada no es la hoja _DATOS de una base del tablero');
-    const tm=sheets?trmFromSheets(sheets):null;const sig=hashLines(lines)+(tm&&tm.length?'.'+hashLines(tm.map(x=>x.p+':'+x.m)):'');const have=BASES.some(b=>STORE[b.k]);
+    const tm=sheets?trmFromSheets(sheets):null;const sig=hashLines(lines)+(tm?'.'+hashLines(tm.pre.map(x=>[x.p,x.m,x.ck,x.gt,x.pt].join(':')).concat(tm.post.map(x=>[x.p,x.d,x.f,x.c].join(':')))):'');const have=BASES.some(b=>STORE[b.k]);
     if(!force&&have&&g.sig===sig){busy(false);gsShow('✓ La planilla no cambió: se usan los datos ya guardados.');gsBusy=false;return}
-    for(const b of BASES){delete STORE[b.k];await idb.del(b.k)}delete STORE.trm;await idb.del('trm');
+    for(const b of BASES){delete STORE[b.k];await idb.del(b.k)}delete STORE.trm;await idb.del('trm');delete STORE.ovp;await idb.del('ovp');
     const log=['Base desde Google Sheets'];const nb=await importFullLines(lines,'Google Sheets',log);
-    if(sheets&&!tm)log.push('✗ No se encontró la hoja PRE RUTA con las columnas Planilla y Team Room (min): el Team Room no se pudo tomar de la columna AA');
-    if(tm&&tm.length){await setTrm(tm);log.push(`✓ Team Room (min) de la hoja PRE RUTA: ${tm.length.toLocaleString('es-AR')} planillas con Team Room = SI · promedio ${r1(avg(tm.map(x=>x.m)))} min`)}
+    if(sheets&&!tm)log.push('✗ No se encontró la hoja PRE RUTA (con la columna Planilla) en la planilla publicada');
+    if(tm){await setTrm(tm);log.push(ovLog(tm))}
     if(!nb)throw new Error('la planilla no trae bases para cargar');
     gsSet(Object.assign(gsGet(),{sig,at:Date.now()}));busy(false);renderBases();$('#procMsg').innerHTML=log.map(esc).join('<br>');LASTLOG=log;
-    gsShow('✓ Base actualizada desde Google Sheets.'+(tm&&tm.length?` Team Room (columna AA): ${tm.length.toLocaleString('es-AR')} planillas, promedio ${r1(avg(tm.map(x=>x.m)))} min.`:sheets?' No se encontró la columna Team Room (min) en la hoja PRE RUTA.':' La planilla se publicó solo como .csv: no trae la hoja PRE RUTA.'));buildAndShow(false);
+    gsShow('✓ Base actualizada desde Google Sheets.'+(tm?' '+esc(ovLog(tm).replace(/^✓ /,'')):sheets?' No se encontró la hoja PRE RUTA.':' La planilla se publicó solo como .csv: no trae las hojas PRE RUTA ni POST RUTA.'));buildAndShow(false);
   }catch(e){console.error(e);busy(false);const msg=e&&e.message||String(e);
     gsShow('✗ No se pudo leer la planilla: '+esc(/Failed to fetch|NetworkError|Load failed/i.test(msg)?'no hubo conexión con Google o la planilla no está publicada en la web':msg)+'. Se siguen usando las bases guardadas en este navegador.');toast('No se pudo leer Google Sheets')}
   gsBusy=false}
