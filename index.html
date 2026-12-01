@@ -1420,7 +1420,7 @@ function renderPre(){
   {const Sx=R.filter(r=>r.segOk&&r.enc==='NO ENCIERRO');
    const pk=(n,c,vals,meta,sub,useAvg)=>{const a=vals.filter(v=>v!=null&&!isNaN(v));const v=useAvg?avg(a):median(a);const st=v==null||meta==null?'':v<=meta?'good':v<=meta*1.25?'warn':'crit';
      return `<div class="kpi"><div class="l"><span class="dot" style="background:var(${c})"></span>${n}</div><div class="v">${r1(v)}<small>min</small>${meta!=null&&v!=null?` <span class="st2 ${st}" style="font-size:14px">meta ${meta}′</span>`:''}</div><div class="s">${useAvg?'promedio':'mediana'} · ${a.length.toLocaleString('es-AR')} registros${sub?' · '+sub:''}</div></div>`};
-   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,R.some(r=>r.trMin)?'duración de la reunión':'registro en Forms')+
+   $('#kpisProc').innerHTML=pk('Checklist','--s1',R.map(r=>r.chkDur),METAS.s4)+pk('Team Room','--e2',R.filter(r=>r.tr==='SI').map(r=>r.trDur),METAS.s2,(()=>{const t=R.filter(r=>r.tr==='SI'),k=t.filter(r=>r.trMin).length;return k?`${k.toLocaleString('es-AR')} con columna AA · ${(t.length-k).toLocaleString('es-AR')} con Forms`:'registro en Forms'})())+
      pk('Carga','--s2',Sx.map(r=>r.T.s6),METAS.s6,'sin encierro')+pk('Verificación (gatera)','--s3',Sx.map(r=>r.T.s8),METAS.s8,'sin encierro',true)}
   const ols=[...new Set(R.map(r=>r.ol))].sort();
   const mkG=(recs,segs)=>{const g=ols.map(o=>{const a=compAvg(recs.filter(r=>r.ol===o),segs);return{name:o,n:a.n,vals:a,tot:a.tot}}).filter(x=>x.n>0).sort((a,b)=>b.tot-a.tot);const a=compAvg(recs,segs);if(a.n)g.push({name:'Total CD',n:a.n,vals:a,tot:a.tot,bold:true});return g};
